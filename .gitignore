@@ -1,0 +1,7 @@
+node_modules/
+.env
+dist/
+localhost.log
+localhost-error.log
+npm-debug.log*
+outputs/
