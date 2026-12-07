@@ -12,8 +12,16 @@ const databaseUrl = new URL(process.env.DATABASE_URL);
 const isSupabase = databaseUrl.hostname.endsWith('.supabase.co')
   || databaseUrl.hostname.endsWith('.supabase.com');
 
+// pg-connection-string treats sslmode=require as certificate verification,
+// which conflicts with Supabase's pooler certificate chain.  Strip URL-level
+// SSL flags and use the explicit Supabase TLS policy below instead.
+if (isSupabase) {
+  databaseUrl.searchParams.delete('sslmode');
+  databaseUrl.searchParams.delete('uselibpqcompat');
+}
+
 export const pool = new pg.Pool({
-  connectionString: process.env.DATABASE_URL,
+  connectionString: databaseUrl.toString(),
   max: Number(process.env.DB_POOL_MAX || (isSupabase ? 5 : 10)),
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 8_000,
