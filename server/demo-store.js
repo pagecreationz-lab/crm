@@ -152,6 +152,10 @@ const records = {
   ]
 };
 
+// The development fallback must never repopulate operational CRM records.
+// Master data is retained so dropdown configuration remains usable offline.
+for(const resource of ['leads','contacts','accounts','deals','tasks','campaigns','properties','inspections','visits','bookings','media','followups','builders','brokers','notification_logs'])records[resource]=[];
+
 function decorate(row) {
   const owner = users.find(user=>String(user.id)===String(row.owner_id));
   return { ...row, owner_name:row.owner_name||owner?.name||null, assigned_owner_name:owner?.name||null, organization_id:organizationId, created_at:row.created_at || new Date().toISOString() };

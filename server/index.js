@@ -17,11 +17,13 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const uploadRoot = process.env.VERCEL ? path.join(process.env.TMPDIR||process.env.TEMP||'/tmp','ease-home-crm-uploads') : path.join(root,'uploads');
 await fs.mkdir(uploadRoot,{recursive:true});
 let databaseAvailable = false;
+const allowDevelopmentStore = process.env.NODE_ENV !== 'production' && !process.env.VERCEL;
 try {
   await pool.query('select 1');
   databaseAvailable = true;
 } catch (error) {
-  console.warn('PostgreSQL is unavailable; using the in-memory development store.');
+  if (allowDevelopmentStore) console.warn('PostgreSQL is unavailable; using the empty in-memory development store.');
+  else console.error('PostgreSQL is unavailable; production API requests will return 503.', error.message);
 }
 
 app.use(cors({ origin: ['http://localhost:5173','http://127.0.0.1:5173'], credentials: true }));
@@ -35,9 +37,14 @@ function resourceCapability(resource){if(resource==='properties')return'property
 function requireResourceCapability(write=false){return async(request,response,next)=>{if(request.user.role==='super_admin')return next();const resource=request.params.resource;const permissions=await organizationPermissions(request.user.organizationId);const level=permissions[request.user.role]?.[resourceCapability(resource)]||'none';if(level==='none'||(write&&level!=='edit'))return response.status(403).json({error:'Insufficient permission'});next()}}
 
 app.get('/api/health', async (_request, response) => {
-  if (!databaseAvailable) return response.json({ ok:true, database:'development-memory', postgresConfigured:true });
+  if (!databaseAvailable) return response.status(allowDevelopmentStore?200:503).json({ ok:allowDevelopmentStore, database:allowDevelopmentStore?'development-memory':'unavailable', postgresConfigured:Boolean(process.env.DATABASE_URL) });
   const result = await pool.query('select now() as database_time');
   response.json({ ok: true, database: 'postgresql', databaseTime: result.rows[0].database_time });
+});
+
+app.use('/api',(request,response,next)=>{
+  if(databaseAvailable||allowDevelopmentStore)return next();
+  response.status(503).json({error:'Database connection unavailable. Check the Vercel DATABASE_URL environment variable and redeploy.'});
 });
 
 app.post('/api/auth/login', async (request, response) => {
