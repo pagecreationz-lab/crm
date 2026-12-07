@@ -300,7 +300,11 @@ app.patch('/api/:resource/:id', requireAuth, requireResourceCapability(true), as
     const current=await pool.query('select r.*,u.name as owner_name from leads r left join users u on u.id=r.owner_id where r.id=$1 and r.organization_id=$2',[request.params.id,request.user.organizationId]);
     currentLead=current.rows[0];
     normalizeLeadLocations(payload);
-    if(Object.hasOwn(payload,'enquiry_type')&&currentLead&&currentLead.enquiry_type!==payload.enquiry_type)applyEnquiryTypeRouting(payload);
+    if(currentLead){
+      const routed={enquiry_type:Object.hasOwn(payload,'enquiry_type')?payload.enquiry_type:currentLead.enquiry_type};
+      applyEnquiryTypeRouting(routed);
+      if(Object.hasOwn(payload,'enquiry_type')||currentLead.status!==routed.status||currentLead.interest_status!==routed.interest_status){payload.status=routed.status;payload.interest_status=routed.interest_status}
+    }
     if(Object.hasOwn(payload,'phone')&&!normalizeMobile(payload.phone))return response.status(400).json({error:'Primary mobile number is required'});
     if(Object.hasOwn(payload,'phone')&&normalizeMobile(payload.phone)!==normalizeMobile(currentLead?.phone)){const duplicate=await findDuplicateLead(request.user.organizationId,payload.phone,request.params.id);if(duplicate)return response.status(409).json({error:duplicateLeadMessage(duplicate),duplicate:{id:duplicate.id,name:duplicate.name,telecaller:duplicate.telecaller||duplicate.owner_name||'Unassigned'}})}
     await applyAssignedTelecaller(request.user.organizationId,payload);

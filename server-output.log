@@ -1,0 +1,5 @@
+
+> ease-home-crm@2.0.0 start
+> node server/index.js
+
+Ease Home CRM API running at http://localhost:4173
