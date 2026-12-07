@@ -5,7 +5,7 @@ const secret = () => process.env.JWT_SECRET || 'development-only-change-me';
 
 export function issueSession(response, user) {
   const token = jwt.sign({ sub: String(user.id), organizationId: String(user.organization_id), role: user.role }, secret(), { expiresIn: '8h' });
-  response.cookie(cookieName, token, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 8 * 60 * 60 * 1000 });
+  response.cookie(cookieName, token, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL), maxAge: 8 * 60 * 60 * 1000 });
 }
 
 export function clearSession(response) {

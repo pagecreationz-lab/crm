@@ -14,7 +14,7 @@ import { demoStore } from './demo-store.js';
 const app = express();
 const port = Number(process.env.PORT || 4173);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const uploadRoot = path.join(root,'uploads');
+const uploadRoot = process.env.VERCEL ? path.join(process.env.TMPDIR||process.env.TEMP||'/tmp','ease-home-crm-uploads') : path.join(root,'uploads');
 await fs.mkdir(uploadRoot,{recursive:true});
 let databaseAvailable = false;
 try {
@@ -351,10 +351,14 @@ app.get('/{*splat}', (_request,response)=>response.sendFile(path.join(root,'dist
 
 app.use((error,_request,response,_next)=>{console.error(error);if(error.code==='23505')return response.status(409).json({error:'Primary mobile number already exists'});if(error.code==='23502')return response.status(400).json({error:error.message||'A required field is missing'});response.status(error.status||500).json({error:error.status?error.message:'Unexpected server error'});});
 
-const httpServer=app.listen(port,'0.0.0.0',()=>console.log(`Ease Home CRM API running at http://localhost:${port}`));
-httpServer.ref();
-const runtimeKeepAlive=setInterval(()=>{},60*60*1000);
-httpServer.on('close',()=>clearInterval(runtimeKeepAlive));
+export default app;
+
+if(!process.env.VERCEL){
+  const httpServer=app.listen(port,'0.0.0.0',()=>console.log(`Ease Home CRM API running at http://localhost:${port}`));
+  httpServer.ref();
+  const runtimeKeepAlive=setInterval(()=>{},60*60*1000);
+  httpServer.on('close',()=>clearInterval(runtimeKeepAlive));
+}
 
 function pick(source, allowed) {
   const numericFields=new Set(['price','amount','budget','percentage','property_count','available_units','annual_revenue','value','probability','employees','recipients','responses']);
