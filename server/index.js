@@ -38,6 +38,27 @@ const now=()=>new Date();
 const pick=(source,fields)=>Object.fromEntries(fields.filter(field=>Object.hasOwn(source||{},field)).map(field=>[field,source[field]]));
 const normalizeMobile=value=>String(value||'').replace(/\D/g,'');
 const organizationFilter=request=>({organization_id:String(request.user.organizationId)});
+async function prepareDatabase(){
+  await Promise.all([
+    db().collection('users').createIndex({email:1},{unique:true}),
+    db().collection('users').createIndex({organization_id:1,role:1}),
+    db().collection('role_permissions').createIndex({organization_id:1,role:1},{unique:true}),
+    db().collection('leads').createIndex({organization_id:1,phone_normalized:1},{unique:true,sparse:true}),
+    db().collection('notifications').createIndex({organization_id:1,user_id:1,created_at:-1}),
+    db().collection('lead_history').createIndex({organization_id:1,lead_id:1,sequence_no:1})
+  ]);
+  if(await db().collection('users').countDocuments({})>0)return;
+  const organization_id='1';
+  const accounts=[
+    {id:'1',name:'Super Admin',email:'superadmin@easehome.com',password:'Super@123',role:'super_admin'},
+    {id:'2',name:'Admin',email:'admin@easehome.com',password:'Admin@123',role:'admin'},
+    {id:'3',name:'Telecaller',email:'user@easehome.com',password:'User@123',role:'user'},
+    {id:'4',name:'Manager',email:'manager@easehome.com',password:'Manager@123',role:'manager'}
+  ];
+  await db().collection('users').insertMany(await Promise.all(accounts.map(async account=>({id:account.id,organization_id,name:account.name,email:account.email,password_hash:await bcrypt.hash(account.password,12),role:account.role,is_active:true,created_at:now(),updated_at:now()}))));
+  await db().collection('role_permissions').insertMany(Object.entries(DEFAULT_PERMISSIONS).map(([role,permissions])=>({id:`${organization_id}:${role}`,organization_id,role,permissions,updated_at:now()})));
+}
+if(databaseAvailable){try{await prepareDatabase()}catch(error){databaseAvailable=false;databaseError=error.message;console.error('MongoDB preparation failed:',error.message)}}
 function publicUser(user){const safe=publicDocument(user);return safe&&{id:safe.id,organization_id:safe.organization_id,name:safe.name,email:safe.email,role:safe.role}}
 function resourceCapability(resource){return resource==='properties'?'property_records':['leads','notification_logs'].includes(resource)?'customer_records':'crm_records'}
 function routeLead(payload){const type=payload.enquiry_type;if(type==='Not Interested'){payload.status='Not Interested';payload.interest_status='Not Interested'}else if(['Site Visit','Customer Not Came','Site Visit Done'].includes(type)){payload.status=type==='Customer Not Came'?'Customer Not Come':type;payload.interest_status='Interested'}else if(type){payload.status=['No response','Details shared','DND'].includes(type)?type:'Interested';payload.interest_status='Interested'}if(Array.isArray(payload.preferred_locations))payload.location=payload.preferred_locations.join(' | ')}
