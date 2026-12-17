@@ -1,7 +1,25 @@
 import 'dotenv/config';
 import { MongoClient } from 'mongodb';
 
-const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017';
+function normalizeMongoUri(value) {
+  let normalized = String(value || '').trim();
+
+  // Vercel values are sometimes pasted as MONGODB_URI="mongodb+srv://...".
+  // Accept that common format without ever logging or exposing the credential.
+  normalized = normalized.replace(/^MONGODB_URI\s*=\s*/i, '').trim();
+  if (
+    (normalized.startsWith('"') && normalized.endsWith('"')) ||
+    (normalized.startsWith("'") && normalized.endsWith("'"))
+  ) {
+    normalized = normalized.slice(1, -1).trim();
+  }
+
+  return normalized;
+}
+
+const uri = normalizeMongoUri(
+  process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017',
+);
 const databaseName = process.env.MONGODB_DB || 'ease_home_crm';
 
 let client;
