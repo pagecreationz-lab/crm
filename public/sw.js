@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'ease-home-crm-v2';
+const CACHE_VERSION = 'ease-home-crm-v3';
 const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icons/icon.svg', '/icons/apple-touch-icon.svg'];
 
 self.addEventListener('install', event => {
