@@ -8,7 +8,7 @@ The application is a conventional three-layer JavaScript system:
 
 1. React renders the user interface and manages client-side state.
 2. Node.js and Express expose authenticated REST API endpoints.
-3. MongoDB stores users, permissions, properties, enquiries, workflow history, and operational records.
+3. Supabase PostgreSQL stores users, permissions, properties, enquiries, workflow history, and operational records.
 
 There is no AI service, AI SDK, generated-content service, or external AI runtime in the application.
 
@@ -21,9 +21,9 @@ flowchart LR
     E --> A[JWT authentication]
     E --> P[Role and capability checks]
     E --> V[Business validation]
-    E --> M[(MongoDB)]
+    E --> M[(Supabase PostgreSQL)]
     E --> F[Local media uploads]
-    M --> C[CRM collections]
+    M --> C[CRM tables]
     C --> R
 ```
 
@@ -33,7 +33,7 @@ flowchart LR
 2. Express verifies the signed session cookie.
 3. Permission middleware checks the user's role and capability level.
 4. The route validates and normalizes the submitted data.
-5. The MongoDB driver reads or writes the relevant collection.
+5. The PostgreSQL driver executes parameterized queries against the relevant table.
 6. The API returns JSON to React.
 7. React refreshes the current view and counters.
 
@@ -100,22 +100,23 @@ crm/
 ├── api/
 │   └── index.js                  # Serverless API entry point
 ├── database/
-│   ├── init.js                   # MongoDB index creation
+│   ├── migrate.js                # PostgreSQL schema migration runner
+│   ├── schema.sql                # CRM tables, constraints, indexes and RLS
 │   ├── seed.js                   # Local sample data loader
-│   └── wait.js                   # Waits for MongoDB during setup
+│   └── wait.js                   # Waits for PostgreSQL during setup
 ├── docs/
 │   └── PROJECT_DOCUMENTATION.md  # This document
 ├── server/
 │   ├── auth.js                   # JWT cookie/session middleware
 │   ├── demo-store.js             # Source data used by the local seed
 │   ├── index.js                  # Express routes and business rules
-│   └── mongo.js                  # MongoDB connection helper
+│   └── db.js                     # PostgreSQL connection pool
 ├── src/
 │   ├── api.js                    # Browser API helper
 │   ├── App.jsx                   # React application and CRM views
 │   ├── main.jsx                  # React entry point
 │   └── styles.css                # Responsive site styling
-├── docker-compose.yml            # Local MongoDB container
+├── docker-compose.yml            # Local PostgreSQL container
 ├── index.html                    # Browser document
 ├── package.json                  # Dependencies and scripts
 ├── vercel.json                   # Existing hosting routing configuration
@@ -136,9 +137,9 @@ React renders the login screen, dashboard, navigation, tables, property cards, f
 
 Node.js runs the server. Express provides routing, middleware, validation, static-file delivery, upload handling, and JSON responses.
 
-### MongoDB
+### Supabase PostgreSQL
 
-MongoDB is the only application database in the active project. The official `mongodb` package is used directly, which keeps the data layer small and avoids an additional object-mapping framework.
+Supabase PostgreSQL is the application database. The Node API connects through the official `pg` driver using Supabase's server-side pooler connection string. Tables in the exposed `public` schema have Row Level Security enabled, while the trusted Node API keeps database credentials and authorization logic off the browser.
 
 ### HTML and CSS
 
@@ -286,7 +287,7 @@ Capabilities include CRM Operations, customer enquiries, property details, secur
 - Primary and accent colors
 - Live application branding
 
-## 8. MongoDB collections
+## 8. Supabase PostgreSQL tables
 
 | Collection | Main responsibility |
 | --- | --- |
@@ -309,12 +310,12 @@ Capabilities include CRM Operations, customer enquiries, property details, secur
 | `notifications` | Account-specific application notifications |
 | `audit_logs` | Login and data-change audit events |
 
-Every business collection is scoped by `organization_id`. Public record IDs are stored in an `id` field, while MongoDB also maintains its internal `_id` value.
+Every business table is scoped by `organization_id`. Primary keys, foreign keys, checks, unique constraints and indexes enforce integrity in PostgreSQL.
 
 ## 9. Important business rules
 
 - Primary customer mobile numbers are normalized and unique per organization.
-- Deleting a database record removes it from MongoDB; the React view refreshes after the operation.
+- Deleting a database record removes it from PostgreSQL; the React view refreshes after the operation.
 - Only Super Admin can delete property-notification history.
 - Only roles with property edit access can add or edit properties.
 - Property image and video values are mandatory.
@@ -330,7 +331,7 @@ Every business collection is scoped by `organization_id`. Public record IDs are 
 | `POST /api/auth/login` | Start a session |
 | `POST /api/auth/logout` | End a session |
 | `GET /api/auth/me` | Read the signed-in account |
-| `GET /api/health` | Verify MongoDB connectivity |
+| `GET /api/health` | Verify Supabase PostgreSQL connectivity |
 | `GET /api/dashboard` | Dashboard metrics |
 | `GET/PATCH /api/permissions` | Read or update role permissions |
 | `GET/POST/PATCH/DELETE /api/users` | Team account management |
@@ -344,33 +345,39 @@ Every business collection is scoped by `organization_id`. Public record IDs are 
 ## 11. Local development workflow
 
 1. Install dependencies with `npm install`.
-2. Start MongoDB and prepare data with `npm run db:setup`.
+2. Start PostgreSQL and prepare data with `npm run db:setup`.
 3. Run `npm run dev` while changing React or Node files.
 4. Run `npm run build` before review.
 5. Start the production-style local server with `npm start`.
-6. Verify [http://localhost:4175/api/health](http://localhost:4175/api/health) returns `database: mongodb`.
+6. Verify [http://localhost:4173/api/health](http://localhost:4173/api/health) returns `database: postgresql`.
 
 ## 12. Environment configuration
 
 ```env
-PORT=4175
-MONGODB_URI=mongodb://127.0.0.1:27017
-MONGODB_DB=ease_home_crm
+PORT=4173
+DATABASE_URL=postgresql://ease_home:ease_home_dev@localhost:5432/ease_home_crm
+DB_POOL_MAX=10
 JWT_SECRET=replace-with-a-long-random-secret
 NODE_ENV=development
 ```
 
-Production must use a private MongoDB connection string, a strong unique JWT secret, HTTPS, regular database backups, and restricted network access.
+Production must use the Supabase transaction pooler connection string, a small serverless connection pool, a strong unique JWT secret, HTTPS, database backups, RLS, and least-privilege API access.
 
-## 13. Current verification
+## 13. Progressive Web App
+
+The React client is installable as a Progressive Web App. `public/manifest.webmanifest` defines the install identity, standalone display, theme, icon and application shortcuts. `public/sw.js` maintains a versioned app-shell cache and explicitly excludes every `/api/` request. `src/main.jsx` registers the worker and provides install, update and offline status controls.
+
+Offline support is limited to the previously loaded interface. Authentication, CRM record reads and mutations require a live connection, preventing stale private API data from being cached.
+
+## 14. Current verification
 
 The local project has been checked for:
 
 - React production build
-- MongoDB health response
+- Supabase PostgreSQL health response
 - Super Admin login
 - Dashboard data retrieval
 - Property retrieval
-- MongoDB create, update, and delete behavior
+- PostgreSQL create, update, and delete behavior
 
 The project remains local until deployment is separately approved.

@@ -19,7 +19,7 @@ function PwaControls() {
     window.addEventListener('online', goOnline);
     window.addEventListener('offline', goOffline);
 
-    if ('serviceWorker' in navigator) {
+    if ('serviceWorker' in navigator && import.meta.env.PROD) {
       navigator.serviceWorker.register('/sw.js').then(registration => {
         if (registration.waiting) setUpdateReady(true);
         registration.addEventListener('updatefound', () => {
@@ -30,6 +30,8 @@ function PwaControls() {
         });
       }).catch(error => console.warn('Service worker registration failed', error));
       navigator.serviceWorker.addEventListener('controllerchange', () => window.location.reload());
+    } else if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(registrations => registrations.forEach(registration => registration.unregister()));
     }
 
     return () => {

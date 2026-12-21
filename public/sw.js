@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'ease-home-crm-v1';
+const CACHE_VERSION = 'ease-home-crm-v2';
 const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icons/icon.svg', '/icons/apple-touch-icon.svg'];
 
 self.addEventListener('install', event => {
@@ -36,13 +36,18 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  event.respondWith(
-    caches.match(request).then(cached => cached || fetch(request).then(response => {
-      if (response.ok && ['script', 'style', 'image', 'font'].includes(request.destination)) {
-        const copy = response.clone();
-        caches.open(CACHE_VERSION).then(cache => cache.put(request, copy));
-      }
+  if (['script', 'style'].includes(request.destination)) {
+    event.respondWith(fetch(request).then(response => {
+      if (response.ok) caches.open(CACHE_VERSION).then(cache => cache.put(request, response.clone()));
       return response;
-    }))
-  );
+    }).catch(() => caches.match(request)));
+    return;
+  }
+
+  event.respondWith(caches.match(request).then(cached => cached || fetch(request).then(response => {
+    if (response.ok && ['image', 'font'].includes(request.destination)) {
+      caches.open(CACHE_VERSION).then(cache => cache.put(request, response.clone()));
+    }
+    return response;
+  })));
 });

@@ -13,11 +13,7 @@ const records = {
     {id:2,name:'Nisha Rao',email:'nisha@example.com',phone:'9840213507',source:'Facebook',status:'Not Interested',interest_status:'Not Interested',project_name:'Tulip',property_type:'Apartment',price:8300000,added_by:'Asha',manager_name:'Maya Nair',team_leader:'Testing Team Leader',telecaller:'Asha',remark:'Tomorrow call back',followup_date:'2026-12-09',executive_remarks:'-',owner_id:3},
     {id:3,name:'Vijay Shah',email:'vijay@example.com',phone:'9944626980',source:'Referral',status:'Qualified',interest_status:'Interested',project_name:'Sathvika Garden',property_type:'Apartment',price:36684000,added_by:'Asha',manager_name:'Maya Nair',team_leader:'Testing Team Leader',telecaller:'Asha',remark:'Update shared',followup_date:'2026-12-13',executive_remarks:'-',owner_id:2},
     {id:4,name:'Priya Menon',email:'priya@example.com',phone:'8778097693',source:'Walk-in',status:'Interested',interest_status:'Interested',project_name:'Sathvika Garden',property_type:'Apartment',price:36684000,added_by:'Asha',manager_name:'Maya Nair',team_leader:'Testing Team Leader',telecaller:'Asha',remark:'WhatsApp shared',followup_date:'2026-12-13',executive_remarks:'-',owner_id:1},
-    {id:5,name:'Karthik S',email:'karthik@example.com',phone:'9884024654',source:'Campaign',status:'Not Interested',interest_status:'Not Interested',project_name:'Tulip',property_type:'Apartment',price:8300000,added_by:'Asha',manager_name:'Maya Nair',team_leader:'Testing Team Leader',telecaller:'Asina MT',remark:'Details shared',followup_date:'2026-12-12',executive_remarks:'-',owner_id:3},
-    {id:6,name:'Deepa R',email:'deepa@example.com',phone:'9003011006',source:'Website',status:'Site Visit',interest_status:'Interested',enquiry_type:'Site Visit',project_name:'Blue Horizon Apartments',manual_property_details:'Blue Horizon Apartments',property_type:'Apartment',preferred_locations:['Medavakkam'],facing:'East',budget:8000000,price:7850000,added_by:'Admin',manager_name:'Manager',team_leader:'Sales Team A',telecaller:'Telecaller',remark:'Site visit confirmed',followup_date:'2026-12-12',site_visit_date:'2026-12-13',site_visit_time:'10:30',executive_remarks:'Call before visit',owner_id:3},
-    {id:7,name:'Saravanan M',email:'saravanan@example.com',phone:'9003011007',source:'Referral',status:'Customer Not Come',interest_status:'Interested',enquiry_type:'Customer Not Came',project_name:'Jayanagar Premium Plot',manual_property_details:'Jayanagar Premium Plot',property_type:'Plot',preferred_locations:['Sithalapakkam Jayanagar'],facing:'North',budget:9000000,price:8400000,added_by:'Manager',manager_name:'Manager',team_leader:'Sales Team B',telecaller:'Telecaller',remark:'Customer requested reschedule',followup_date:'2026-12-12',site_visit_date:'2026-12-11',site_visit_time:'15:00',executive_remarks:'Follow up today',owner_id:3},
-    {id:8,name:'Meena K',email:'meena@example.com',phone:'9003011008',source:'Facebook',status:'Site Visit Done',interest_status:'Interested',enquiry_type:'Site Visit Done',project_name:'Avadi Family House',manual_property_details:'Avadi Family House',property_type:'House',preferred_locations:['Avadi'],facing:'West',budget:7000000,price:6900000,added_by:'Admin',manager_name:'Manager',team_leader:'Sales Team A',telecaller:'Telecaller',remark:'Visit completed successfully',followup_date:'2026-12-13',site_visit_date:'2026-12-11',site_visit_time:'11:00',executive_remarks:'Price discussion pending',owner_id:3},
-    {id:9,name:'Rahul V',email:'rahul@example.com',phone:'9003011009',source:'Instagram',status:'Interested',interest_status:'Interested',enquiry_type:'Future Buy',manual_property_details:'Blue Horizon Apartments',property_type:'Apartment',preferred_locations:['Medavakkam','Sholinganallur'],facing:'East',amenities:'Clubhouse|Parking Garage',budget:9000000,added_by:'Telecaller',manager_name:'Manager',team_leader:'Sales Team A',telecaller:'Telecaller',remark:'Looking to buy within three months',followup_date:'2026-12-12',executive_remarks:'Share matching properties',owner_id:3}
+    {id:5,name:'Karthik S',email:'karthik@example.com',phone:'9884024654',source:'Campaign',status:'Not Interested',interest_status:'Not Interested',project_name:'Tulip',property_type:'Apartment',price:8300000,added_by:'Asha',manager_name:'Maya Nair',team_leader:'Testing Team Leader',telecaller:'Asina MT',remark:'Details shared',followup_date:'2026-12-12',executive_remarks:'-',owner_id:3}
   ],
   contacts:[
     {id:1,name:'Maya Patel',email:'maya@cloudpeak.com',phone:'+1 415 555 0109',status:'Customer',owner_id:1,account_name:'Cloudpeak'},
@@ -46,10 +42,10 @@ const records = {
     {id:3,name:'Customer Referral Program',campaign_type:'Referral',status:'Active',recipients:3670,responses:412,budget:8000}
   ],
   properties:[
-    {id:1,property_code:'PR_1001',title:'Blue Horizon Apartments',listing_type:'Apartment',location:'Medavakkam',facing:'East',available_units:6,area_length:null,area_breadth:null,area_sqft:null,project_type:'Apartment',owner_name:'Ease Builders',owner_contact:'9444338777',price:7850000,visit_date:'2026-12-14',image_url:'https://images.unsplash.com/photo-1600585154340-be6161a56a0c',video_url:'https://www.youtube.com/watch?v=Scxs7L0vhZ4',status:'Available',owner_id:1,created_at:'2026-12-10T04:37:23Z'},
-    {id:2,property_code:'PR_1002',title:'Jayanagar Premium Plot',listing_type:'Plot',location:'Sithalapakkam Jayanagar',facing:'North',available_units:0,area_length:40,area_breadth:60,area_sqft:2400,project_type:'Plot',owner_name:'CP Surendar',owner_contact:'9384092542',price:8400000,visit_date:'2026-12-15',image_url:'https://images.unsplash.com/photo-1500382017468-9049fed747ef',video_url:'https://www.youtube.com/watch?v=Scxs7L0vhZ4',status:'Available',owner_id:2,created_at:'2026-12-10T11:06:52Z'},
-    {id:3,property_code:'PR_1003',title:'Avadi Family House',listing_type:'House',location:'Avadi',facing:'West',available_units:0,area_length:30,area_breadth:50,area_sqft:1500,project_type:'Villa',owner_name:'Green Homes',owner_contact:'9884024654',price:6900000,visit_date:'2026-12-16',image_url:'https://images.unsplash.com/photo-1600047509807-ba8f99d2cdde',video_url:'https://www.youtube.com/watch?v=Scxs7L0vhZ4',status:'Available',owner_id:3,created_at:'2026-12-11T10:48:57Z'},
-    {id:4,property_code:'PR_1004',title:'OMR Commercial Space',listing_type:'Commercial',location:'Sholinganallur',facing:'South-East',available_units:0,area_length:50,area_breadth:80,area_sqft:4000,project_type:'Commercial',owner_name:'Metro Properties',owner_contact:'9840022002',price:24500000,visit_date:'2026-12-17',image_url:'https://images.unsplash.com/photo-1497366754035-f200968a6e72',video_url:'https://www.youtube.com/watch?v=Scxs7L0vhZ4',status:'Available',owner_id:1,created_at:'2026-12-11T10:42:05Z'}
+    {id:1,property_code:'PR_0094',title:'Sujai Public School Back Side',listing_type:'Apartment',location:'Medavakkam Vadakapattu',facing:'East',available_units:2,project_type:'Apartment',owner_name:'Builder Seenivasan',owner_contact:'9444338777',price:18930000,visit_date:'2026-11-14',image_url:'https://images.unsplash.com/photo-1600585154340-be6161a56a0c',video_url:'https://example.com/lake-view-video.mp4',status:'Available',owner_id:1,created_at:'2026-11-14T04:37:23Z'},
+    {id:2,property_code:'PR_0093',title:'Jayanagar Patta Plot',listing_type:'Plot',location:'Sithalapakkam Jayanagar',facing:'North',available_units:1,project_type:'Plot',owner_name:'CP Surendar',owner_contact:'9384092542',price:8400000,visit_date:'2026-11-04',image_url:'https://images.unsplash.com/photo-1600047509807-ba8f99d2cdde',video_url:'https://example.com/greenwood-video.mp4',status:'Available',owner_id:2,created_at:'2026-11-04T11:06:52Z'},
+    {id:3,property_code:'PR_0092',title:'Avadi Kansmmpalayam',listing_type:'Plot',location:'Avadi',facing:'West',available_units:1,project_type:'Plot',owner_name:'CP Surendar',owner_contact:'9384092542',price:2600000,visit_date:'2026-11-04',image_url:'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267',video_url:'https://example.com/urban-nest-video.mp4',status:'Reserved',owner_id:3,created_at:'2026-11-04T10:48:57Z'},
+    {id:4,property_code:'PR_0091',title:'Royal Garden Flat',listing_type:'Apartment',location:'Medavakkam',facing:'South-East',available_units:2,project_type:'Apartment',owner_name:'Kameshwarao',owner_contact:'9884939337',price:162000000,visit_date:'2026-11-04',image_url:'https://images.unsplash.com/photo-1500382017468-9049fed747ef',video_url:'https://example.com/palm-county-video.mp4',status:'Available',owner_id:1,created_at:'2026-11-04T10:42:05Z'}
   ],
   inspections:[
     {id:1,property_name:'Lake View Residency',inspector:'Suresh B',inspection_date:'2026-11-29',condition:'Good',status:'Completed',notes:'Ready for customer visits',owner_id:1},
@@ -71,8 +67,8 @@ const records = {
     {id:3,media_code:'MED-003',title:'Palm County Promo',media_type:'Promotional Reel',shoot_date:'2026-11-28',upload_date:'',ig_reels:'',fb_reels:'',yt_shorts:'',yt_full:'',fb_full:'',status:'Draft',remarks:'Editing in progress'}
   ],
   followups:[
-    {id:1,customer_name:'Arun Kumar',phone:'9840010201',property_name:'Palm County',property_type:'Plot',price:6500000,added_by:'Asha',manager_name:'Maya Nair',team_leader:'Testing Team Leader',telecaller:'Asha',feedback:'Discuss site visit',followup_date:'2026-12-12',followup_status:'Pending',executive_remarks:'Call before noon',priority:'High',status:'Pending',owner_id:1},
-    {id:2,customer_name:'Vijay Shah',phone:'9840010203',property_name:'Greenwood Villas',property_type:'Villa',price:12500000,added_by:'Asha',manager_name:'Maya Nair',team_leader:'Testing Team Leader',telecaller:'Asha',feedback:'Share revised quotation',followup_date:'2026-12-12',followup_status:'Details shared',executive_remarks:'WhatsApp quotation',priority:'High',status:'Pending',owner_id:2},
+    {id:1,customer_name:'Arun Kumar',phone:'9840010201',property_name:'Palm County',property_type:'Plot',price:6500000,added_by:'Asha',manager_name:'Maya Nair',team_leader:'Testing Team Leader',telecaller:'Asha',feedback:'Discuss site visit',followup_date:'2026-12-02',executive_remarks:'Call before noon',priority:'High',status:'Pending',owner_id:1},
+    {id:2,customer_name:'Vijay Shah',phone:'9840010203',property_name:'Greenwood Villas',property_type:'Villa',price:12500000,added_by:'Asha',manager_name:'Maya Nair',team_leader:'Testing Team Leader',telecaller:'Asha',feedback:'Share revised quotation',followup_date:'2026-12-02',executive_remarks:'WhatsApp quotation',priority:'High',status:'Pending',owner_id:2},
     {id:3,customer_name:'Priya Menon',phone:'9840010204',property_name:'Lake View Residency',property_type:'Apartment',price:7200000,added_by:'Asha',manager_name:'Maya Nair',team_leader:'Testing Team Leader',telecaller:'Asha',feedback:'Registration documents',followup_date:'2026-12-02',executive_remarks:'Completed',priority:'Medium',status:'Completed',owner_id:1}
   ],
   builders:[
@@ -114,10 +110,7 @@ const records = {
     {id:509,status_id:'TEL-009',name:'Booking Follow-up',status:'Active'},
     {id:510,status_id:'TEL-010',name:'Registration Follow-up',status:'Active'}
   ],
-  notification_logs:[
-    {id:601,customer_name:'Rahul V',phone:'9003011009',channel:'WhatsApp',property_type:'Apartment',project_name:'Blue Horizon Apartments',project_type:'Apartment',project_location:'Medavakkam',sent_at:'2026-12-12T09:30:00Z',status:'Sent'},
-    {id:602,customer_name:'Deepa R',phone:'9003011006',channel:'SMS',property_type:'Plot',project_name:'Jayanagar Premium Plot',project_type:'Plot',project_location:'Sithalapakkam Jayanagar',sent_at:'2026-12-12T10:15:00Z',status:'Sent'}
-  ],
+  notification_logs:[],
   master_items:[
     {id:101,category:'lead_via',name:'Website',code:'WEB',status:'Active',notes:'Organic website enquiry'},
     {id:102,category:'lead_via',name:'Facebook',code:'FB',status:'Active',notes:'Facebook campaigns'},
@@ -159,14 +152,9 @@ const records = {
   ]
 };
 
-export function seedSnapshot() {
-  return {
-    organizationId,
-    users: structuredClone(users),
-    permissions: structuredClone(rolePermissions),
-    records: structuredClone(records)
-  };
-}
+// The development fallback must never repopulate operational CRM records.
+// Master data is retained so dropdown configuration remains usable offline.
+for(const resource of ['leads','contacts','accounts','deals','tasks','campaigns','properties','inspections','visits','bookings','media','followups','builders','brokers','notification_logs'])records[resource]=[];
 
 function decorate(row) {
   const owner = users.find(user=>String(user.id)===String(row.owner_id));

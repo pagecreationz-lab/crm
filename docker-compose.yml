@@ -1,17 +1,21 @@
 services:
-  mongodb:
-    image: mongo:8
-    container_name: ease-home-mongodb
+  postgres:
+    image: postgres:17-alpine
+    container_name: ease-home-postgres
     restart: unless-stopped
+    environment:
+      POSTGRES_DB: ease_home_crm
+      POSTGRES_USER: ease_home
+      POSTGRES_PASSWORD: ease_home_dev
     ports:
-      - "27017:27017"
+      - "5432:5432"
     volumes:
-      - ease_home_mongodb_data:/data/db
+      - ease_home_pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      test: ["CMD-SHELL", "pg_isready -U ease_home -d ease_home_crm"]
       interval: 3s
       timeout: 3s
       retries: 20
 
 volumes:
-  ease_home_mongodb_data:
+  ease_home_pgdata:
