@@ -5,3 +5,10 @@ localhost.log
 localhost-error.log
 npm-debug.log*
 outputs/
+uploads/
+*.log
+.vercel/
+
+.vercel
+.env*
+!.env.example

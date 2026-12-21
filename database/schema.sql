@@ -1,6 +1,22 @@
 create schema if not exists extensions;
 create extension if not exists citext with schema extensions;
 
+-- Supabase defines these roles automatically. Create no-login equivalents in
+-- the local PostgreSQL container so the same RLS/grant migration is portable.
+do $$
+begin
+  if not exists (select 1 from pg_roles where rolname = 'anon') then
+    create role anon nologin;
+  end if;
+  if not exists (select 1 from pg_roles where rolname = 'authenticated') then
+    create role authenticated nologin;
+  end if;
+  if not exists (select 1 from pg_roles where rolname = 'service_role') then
+    create role service_role nologin bypassrls;
+  end if;
+end
+$$;
+
 create table if not exists organizations (
   id bigint generated always as identity primary key,
   name text not null,
@@ -152,6 +168,13 @@ alter table leads add column if not exists manual_property_details text;
 alter table leads add column if not exists site_visit_date date;
 alter table leads add column if not exists site_visit_time time without time zone;
 alter table leads add column if not exists amenities text;
+alter table leads alter column amenities type text[]
+  using case
+    when amenities is null or btrim(amenities::text) = '' then '{}'::text[]
+    when pg_typeof(amenities)::text = 'text[]' then amenities::text[]
+    else regexp_split_to_array(amenities::text, '\\s*\\|\\s*')
+  end;
+alter table leads alter column amenities set default '{}'::text[];
 alter table leads add column if not exists facing text;
 alter table leads add column if not exists preferred_locations text[] not null default '{}'::text[];
 update leads set preferred_locations=array[location] where cardinality(preferred_locations)=0 and nullif(btrim(location),'') is not null;
@@ -204,6 +227,15 @@ alter table properties add column if not exists owner_name text;
 alter table properties add column if not exists owner_contact text;
 alter table properties add column if not exists visit_date date;
 alter table properties add column if not exists facing text;
+alter table properties add column if not exists area_length numeric(12,2) check (area_length is null or area_length > 0);
+alter table properties add column if not exists area_breadth numeric(12,2) check (area_breadth is null or area_breadth > 0);
+alter table properties add column if not exists area_sqft numeric(14,2)
+  generated always as (
+    case
+      when area_length is not null and area_breadth is not null then area_length * area_breadth
+      else null
+    end
+  ) stored;
 update properties set image_url='https://example.com/property-image.jpg' where image_url is null or btrim(image_url)='';
 update properties set video_url='https://example.com/property-video.mp4' where video_url is null or btrim(video_url)='';
 alter table properties alter column image_url set not null;

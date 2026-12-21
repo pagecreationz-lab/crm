@@ -82,12 +82,14 @@ app.get('/api/telecallers', requireAuth, requireCapability('customer_records'), 
 });
 
 app.get('/api/notifications', requireAuth, async(request,response)=>{
-  if(!databaseAvailable)return response.json({data:[],unread:0});
+  if(!databaseAvailable){const metrics=demoStore.dashboard().metrics;const now=new Date().toISOString();const data=[['today-followups','Today follow-ups',metrics.todayFollowups,'followups_today'],['pending-followups','Pending follow-ups on other dates',metrics.pendingFollowups,'pending_followups'],['partner-followups','Builder/Broker follow-ups',metrics.partnerFollowups,'partner_followups']].filter(([, ,count])=>count>0).map(([id,title,count,route])=>({id,type:'pending_work',title,count,route,persistent:true,read_at:null,created_at:now,message:`${count} ${count===1?'record requires':'records require'} attention. This item stays until the work is completed.`}));return response.json({data,unread:data.reduce((sum,item)=>sum+item.count,0)});}
   const assignedScope=request.user.role==='user'?' and owner_id=$2':'';
   const assignedValues=request.user.role==='user'?[request.user.organizationId,request.user.sub]:[request.user.organizationId];
-  const [result,pendingFollowups,interested,siteVisits,noShows,bookings]=await Promise.all([
+  const [result,todayFollowups,pendingFollowups,partnerFollowups,interested,siteVisits,noShows,bookings]=await Promise.all([
     pool.query(`select n.*,l.name as customer_name,l.phone from crm_notifications n left join leads l on l.id=n.lead_id where n.organization_id=$1 and n.user_id=$2 order by n.created_at desc limit 50`,[request.user.organizationId,request.user.sub]),
-    pool.query(`select count(*)::int as count from followups where organization_id=$1 and status='Pending'${assignedScope}`,assignedValues),
+    pool.query(`select count(*)::int as count from followups where organization_id=$1 and followup_date=current_date and coalesce(followup_status,status,'Pending') not in ('Completed','Cancelled')${assignedScope}`,assignedValues),
+    pool.query(`select count(*)::int as count from followups where organization_id=$1 and followup_date is not null and followup_date<>current_date and coalesce(followup_status,status,'Pending') not in ('Completed','Cancelled')${assignedScope}`,assignedValues),
+    pool.query(`select ((select count(*) from builders where organization_id=$1 and followup_date is not null)+(select count(*) from brokers where organization_id=$1 and followup_date is not null))::int as count`,[request.user.organizationId]),
     pool.query(`select count(*)::int as count from leads where organization_id=$1 and (status='Interested' or (interest_status='Interested' and coalesce(status,'') not in ('Not Interested','Site Visit','Scheduled','Customer Not Come','No Show','Site Visit Done','Completed')))${assignedScope}`,assignedValues),
     pool.query(`select count(*)::int as count from leads where organization_id=$1 and status in ('Site Visit','Scheduled')${assignedScope}`,assignedValues),
     pool.query(`select count(*)::int as count from leads where organization_id=$1 and status in ('Customer Not Come','No Show')${assignedScope}`,assignedValues),
@@ -95,7 +97,9 @@ app.get('/api/notifications', requireAuth, async(request,response)=>{
   ]);
   const now=new Date().toISOString();
   const pending=[
-    {id:'pending-followups',type:'pending_work',title:'Pending follow-ups',count:pendingFollowups.rows[0].count,route:'followups_today'},
+    {id:'today-followups',type:'pending_work',title:'Today follow-ups',count:todayFollowups.rows[0].count,route:'followups_today'},
+    {id:'pending-followups',type:'pending_work',title:'Pending follow-ups on other dates',count:pendingFollowups.rows[0].count,route:'pending_followups'},
+    {id:'partner-followups',type:'pending_work',title:'Builder/Broker follow-ups',count:partnerFollowups.rows[0].count,route:'partner_followups'},
     {id:'pending-interested',type:'pending_work',title:'Interested enquiries',count:interested.rows[0].count,route:'interested'},
     {id:'pending-site-visits',type:'pending_work',title:'Site visits awaiting outcome',count:siteVisits.rows[0].count,route:'site_visits'},
     {id:'pending-no-shows',type:'pending_work',title:'Customer-not-came follow-ups',count:noShows.rows[0].count,route:'no_show'},
@@ -141,7 +145,9 @@ app.get('/api/dashboard', requireAuth, async (request, response) => {
       (select count(*)::int from leads where organization_id=$1 and status in ('Site Visit Done','Completed')) as "visitDone",
       (select count(*)::int from bookings where organization_id=$1 and status='Booked') as bookings,
       (select count(*)::int from bookings where organization_id=$1 and status='Registered') as registrations,
-      (select count(*)::int from followups where organization_id=$1 and status='Pending') as "pendingFollowups"`,[organizationId])
+      (select count(*)::int from followups where organization_id=$1 and followup_date=current_date and coalesce(followup_status,status,'Pending') not in ('Completed','Cancelled')) as "todayFollowups",
+      (select count(*)::int from followups where organization_id=$1 and followup_date is not null and followup_date<>current_date and coalesce(followup_status,status,'Pending') not in ('Completed','Cancelled')) as "pendingFollowups",
+      ((select count(*) from builders where organization_id=$1 and followup_date is not null)+(select count(*) from brokers where organization_id=$1 and followup_date is not null))::int as "partnerFollowups"`,[organizationId])
   ]);
   response.json({ metrics:{ leads:leads.rows[0].count,pipeline:Number(pipeline.rows[0].total),won:Number(won.rows[0].total),openTasks:tasks.rows[0].count,...realEstate.rows[0] }, recentDeals:recentDeals.rows });
 });
@@ -153,7 +159,7 @@ const resources = {
   deals: { table:'deals', fields:['name','value','stage','probability','close_date','account_id','owner_id'], select:`r.*,a.name as account_name,u.name as owner_name`, joins:'left join accounts a on a.id=r.account_id left join users u on u.id=r.owner_id' },
   tasks: { table:'tasks', fields:['title','activity_type','priority','due_at','completed','owner_id'], select:`r.*,u.name as owner_name`, joins:'left join users u on u.id=r.owner_id' },
   campaigns: { table:'campaigns', fields:['name','campaign_type','status','recipients','responses','budget'], select:'r.*', joins:'' },
-  properties: { table:'properties', fields:['property_code','title','builder','location','facing','property_type','bhk','price','listing_type','available_units','project_type','owner_name','owner_contact','visit_date','image_url','video_url','status','owner_id'], select:`r.*,u.name as assigned_owner_name`, joins:'left join users u on u.id=r.owner_id' },
+  properties: { table:'properties', fields:['property_code','title','builder','location','facing','property_type','bhk','price','listing_type','available_units','area_length','area_breadth','project_type','owner_name','owner_contact','visit_date','image_url','video_url','status','owner_id'], select:`r.*,u.name as assigned_owner_name`, joins:'left join users u on u.id=r.owner_id' },
   inspections: { table:'inspections', fields:['property_name','inspector','inspection_date','condition','status','notes','owner_id'], select:`r.*,u.name as owner_name`, joins:'left join users u on u.id=r.owner_id' },
   visits: { table:'visits', fields:['customer_name','property_name','property_type','price','added_by','manager_name','team_leader','telecaller','phone','executive','visit_date','status','feedback','followup_date','executive_remarks','owner_id'], select:`r.*,u.name as owner_name`, joins:'left join users u on u.id=r.owner_id' },
   bookings: { table:'bookings', fields:['booking_code','customer_name','property_name','property_type','price','added_by','manager_name','team_leader','telecaller','phone','feedback','followup_date','executive_remarks','amount','booking_date','status','owner_id'], select:`r.*,u.name as owner_name`, joins:'left join users u on u.id=r.owner_id' },
@@ -251,7 +257,7 @@ app.get('/api/:resource', requireAuth, requireResourceCapability(), async (reque
   const config = resources[request.params.resource];
   if (!config) return response.status(404).json({ error: 'Unknown resource' });
   if (!databaseAvailable) return response.json({data:demoStore.list(request.params.resource,request.query.search)});
-  if(request.params.resource==='followups')await syncPropertyMatchFollowups(request.user.organizationId);
+  if(request.params.resource==='followups'){await syncLeadDatedFollowups(request.user.organizationId);await syncPropertyMatchFollowups(request.user.organizationId)}
   const search = String(request.query.search || '').trim();
   const values = [request.user.organizationId];
   let filter = 'r.organization_id=$1';
@@ -272,7 +278,7 @@ app.post('/api/:resource/import', requireAuth, requireResourceCapability(true), 
   if(request.params.resource==='followups'&&payloads.some(payload=>!normalizeMobile(payload.phone)))return response.status(400).json({error:'Mobile number is required for every follow-up'});
   if(!databaseAvailable){payloads.forEach(payload=>demoStore.create(request.params.resource,payload,request.user.sub));return response.status(201).json({imported:payloads.length})}
   const client=await pool.connect();
-  try{await client.query('begin');for(const payload of payloads){if(request.params.resource==='leads'){const duplicate=await findDuplicateLead(request.user.organizationId,payload.phone,null,client);if(duplicate)throw httpError(409,duplicateLeadMessage(duplicate))}const fields=['organization_id',...Object.keys(payload)];const values=[request.user.organizationId,...Object.values(payload)];const placeholders=values.map((_,index)=>`$${index+1}`);const inserted=await client.query(`insert into ${config.table} (${fields.join(',')}) values (${placeholders.join(',')}) returning *`,values);if(request.params.resource==='leads')await recordLeadHistory(client,request.user,inserted.rows[0],'Imported')}await client.query('commit');if(['leads','properties'].includes(request.params.resource))await syncPropertyMatchFollowups(request.user.organizationId);response.status(201).json({imported:payloads.length})}catch(error){await client.query('rollback');throw error}finally{client.release()}
+  try{await client.query('begin');for(const payload of payloads){if(request.params.resource==='leads'){const duplicate=await findDuplicateLead(request.user.organizationId,payload.phone,null,client);if(duplicate)throw httpError(409,duplicateLeadMessage(duplicate))}const fields=['organization_id',...Object.keys(payload)];const values=[request.user.organizationId,...Object.values(payload)];const placeholders=values.map((_,index)=>`$${index+1}`);const inserted=await client.query(`insert into ${config.table} (${fields.join(',')}) values (${placeholders.join(',')}) returning *`,values);if(request.params.resource==='leads'){await recordLeadHistory(client,request.user,inserted.rows[0],'Imported');await syncLeadFollowup(client,inserted.rows[0])}}await client.query('commit');if(['leads','properties'].includes(request.params.resource))await syncPropertyMatchFollowups(request.user.organizationId);response.status(201).json({imported:payloads.length})}catch(error){await client.query('rollback');throw error}finally{client.release()}
 });
 
 app.post('/api/:resource', requireAuth, requireResourceCapability(true), async (request, response) => {
@@ -284,7 +290,7 @@ app.post('/api/:resource', requireAuth, requireResourceCapability(true), async (
   if(request.params.resource==='followups'&&!normalizeMobile(payload.phone))return response.status(400).json({error:'Mobile number is required for every follow-up'});
   if(request.params.resource==='followups')payload.dnd=payload.followup_status==='DND';
   if(request.params.resource==='properties'&&(!String(payload.image_url||'').trim()||!String(payload.video_url||'').trim()))return response.status(400).json({error:'Property image and video are required'});
-  if (!databaseAvailable) return response.status(201).json({data:demoStore.create(request.params.resource,payload,request.user.sub)});
+  if (!databaseAvailable) {const record=demoStore.create(request.params.resource,payload,request.user.sub);if(request.params.resource==='leads')demoStore.syncLeadFollowup(record);return response.status(201).json({data:record});}
   if(request.params.resource==='leads'){const duplicate=await findDuplicateLead(request.user.organizationId,payload.phone);if(duplicate)return response.status(409).json({error:duplicateLeadMessage(duplicate),duplicate:{id:duplicate.id,name:duplicate.name,telecaller:duplicate.telecaller||duplicate.owner_name||'Unassigned'}})}
   if (config.fields.includes('owner_id') && !payload.owner_id && (request.params.resource!=='leads'||request.user.role==='user')) payload.owner_id = request.user.sub;
   if(request.params.resource==='leads')await applyAssignedTelecaller(request.user.organizationId,payload);
@@ -292,7 +298,7 @@ app.post('/api/:resource', requireAuth, requireResourceCapability(true), async (
   const values = [request.user.organizationId, ...Object.values(payload)];
   const placeholders = values.map((_,index)=>`$${index+1}`);
   const result = await pool.query(`insert into ${config.table} (${fields.join(',')}) values (${placeholders.join(',')}) returning *`, values);
-  if(request.params.resource==='leads'){await recordLeadHistory(pool,request.user,result.rows[0],'Customer created');await notifyLeadEvent(pool,request.user,result.rows[0],{type:'lead_created',title:'New lead received',message:`${result.rows[0].name} (${result.rows[0].phone}) was added and assigned to ${result.rows[0].telecaller||'a Telecaller'}.`})}
+  if(request.params.resource==='leads'){await recordLeadHistory(pool,request.user,result.rows[0],'Customer created');await syncLeadFollowup(pool,result.rows[0]);await notifyLeadEvent(pool,request.user,result.rows[0],{type:'lead_created',title:'New lead received',message:`${result.rows[0].name} (${result.rows[0].phone}) was added and assigned to ${result.rows[0].telecaller||'a Telecaller'}.`})}
   await audit(request, 'create', config.table, result.rows[0].id);
   if(['leads','properties'].includes(request.params.resource))await syncPropertyMatchFollowups(request.user.organizationId);
   response.status(201).json({ data: result.rows[0] });
@@ -321,6 +327,7 @@ app.patch('/api/:resource/:id', requireAuth, requireResourceCapability(true), as
   if(request.params.resource==='properties'&&(('image_url' in payload&&!String(payload.image_url).trim())||('video_url' in payload&&!String(payload.video_url).trim())))return response.status(400).json({error:'Property image and video cannot be empty'});
   if (!databaseAvailable) {
     const record=demoStore.update(request.params.resource,request.params.id,payload);
+    if(record&&request.params.resource==='leads')demoStore.syncLeadFollowup(record);
     return record ? response.json({data:record}) : response.status(404).json({error:'Record not found'});
   }
   const entries = Object.entries(payload);
@@ -332,6 +339,7 @@ app.patch('/api/:resource/:id', requireAuth, requireResourceCapability(true), as
   if (!result.rowCount) return response.status(404).json({ error: 'Record not found' });
   if(request.params.resource==='leads'){
     await recordLeadHistory(pool,request.user,result.rows[0],currentLead?.status===result.rows[0].status?'Customer updated':'Status changed');
+    await syncLeadFollowup(pool,result.rows[0]);
     if(String(currentLead?.owner_id||'')!==String(result.rows[0].owner_id||''))await notifyAssignedTelecaller(pool,request.user,result.rows[0]);
     const enquiryChanged=currentLead?.enquiry_type!==result.rows[0].enquiry_type||currentLead?.status!==result.rows[0].status;
     if(enquiryChanged){
@@ -429,6 +437,20 @@ async function recordLeadHistory(client,user,lead,eventType){
   const sequence=await client.query('select coalesce(max(sequence_no),0)+1 as next from lead_history where organization_id=$1 and lead_id=$2',[user.organizationId,lead.id]);
   const remarks=[lead.remark,lead.executive_remarks].filter(value=>String(value||'').trim()).join(' | ');
   await client.query(`insert into lead_history (organization_id,lead_id,user_id,sequence_no,event_type,status,remarks,followup_date,telecaller) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[user.organizationId,lead.id,user.sub,sequence.rows[0].next,eventType,lead.status,remarks||null,lead.followup_date||null,lead.telecaller||null]);
+}
+async function syncLeadFollowup(client,lead){
+  if(!lead.followup_date)return;
+  const followupStatus=['No response','Details shared','DND'].includes(lead.status)?lead.status:'Pending';
+  const values=[lead.organization_id,lead.id];
+  const existing=await client.query(`select id from followups where organization_id=$1 and lead_id=$2 and match_reason is null and coalesce(followup_status,status,'Pending') not in ('Completed','Cancelled') order by id desc limit 1`,values);
+  const fields=[lead.owner_id||null,lead.name,lead.project_name||lead.manual_property_details||null,lead.property_type||null,Number(lead.price)||0,lead.added_by||null,lead.manager_name||null,lead.team_leader||null,lead.telecaller||null,lead.phone,lead.remark||'Customer enquiry follow-up',lead.followup_date,lead.executive_remarks||null,followupStatus,followupStatus==='DND'];
+  if(existing.rowCount){await client.query(`update followups set owner_id=$1,customer_name=$2,property_name=$3,property_type=$4,price=$5,added_by=$6,manager_name=$7,team_leader=$8,telecaller=$9,phone=$10,feedback=$11,followup_date=$12,executive_remarks=$13,subject='Customer enquiry follow-up',priority='High',status='Pending',followup_status=$14,dnd=$15 where id=$16`,[...fields,existing.rows[0].id]);return existing.rows[0].id}
+  const inserted=await client.query(`insert into followups (organization_id,owner_id,customer_name,property_name,property_type,price,added_by,manager_name,team_leader,telecaller,phone,feedback,followup_date,executive_remarks,subject,priority,status,followup_status,lead_id,dnd) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'Customer enquiry follow-up','High','Pending',$15,$16,$17) returning id`,[lead.organization_id,...fields.slice(0,13),followupStatus,lead.id,followupStatus==='DND']);
+  return inserted.rows[0].id;
+}
+async function syncLeadDatedFollowups(organizationId){
+  const leads=await pool.query(`select * from leads where organization_id=$1 and followup_date is not null order by id asc`,[organizationId]);
+  for(const lead of leads.rows)await syncLeadFollowup(pool,lead);
 }
 async function syncPropertyMatchFollowups(organizationId){
   await pool.query(`insert into followups (organization_id,owner_id,customer_name,property_name,property_type,price,added_by,manager_name,team_leader,telecaller,phone,feedback,followup_date,executive_remarks,subject,priority,status,followup_status,lead_id,property_id,match_reason,dnd)
