@@ -9,11 +9,11 @@
     "dev:server": "node --watch server/index.js",
     "build": "vite build",
     "start": "node server/index.js",
-    "db:start": "docker compose up -d postgres",
+    "db:start": "docker compose up -d mongodb",
     "db:stop": "docker compose down",
-    "db:migrate": "node database/migrate.js",
+    "db:init": "node database/init.js",
     "db:seed": "node database/seed.js",
-    "db:setup": "npm run db:start && node database/wait.js && npm run db:migrate && npm run db:seed"
+    "db:setup": "npm run db:start && node database/wait.js && npm run db:init && npm run db:seed"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",
@@ -22,7 +22,7 @@
     "dotenv": "^17.2.3",
     "express": "^5.1.0",
     "jsonwebtoken": "^9.0.2",
-    "pg": "^8.16.3",
+    "mongodb": "^7.10.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
