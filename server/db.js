@@ -9,6 +9,17 @@ if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required. Copy .
 pg.types.setTypeParser(1082, value => value);
 
 const databaseUrl = new URL(process.env.DATABASE_URL);
+// Allow an existing direct URL to use Supavisor without re-entering its password.
+const directHost = /^db\.([a-z0-9]+)\.supabase\.co$/.exec(databaseUrl.hostname);
+const poolerHost = process.env.SUPABASE_POOLER_HOST?.trim();
+if (directHost && poolerHost) {
+  if (!/^[a-z0-9-]+\.pooler\.supabase\.com$/i.test(poolerHost)) {
+    throw new Error('SUPABASE_POOLER_HOST must be the shared transaction pooler hostname only');
+  }
+  databaseUrl.hostname = poolerHost;
+  databaseUrl.port = '6543';
+  databaseUrl.username = `${databaseUrl.username}.${directHost[1]}`;
+}
 const isSupabase = databaseUrl.hostname.endsWith('.supabase.co')
   || databaseUrl.hostname.endsWith('.supabase.com');
 

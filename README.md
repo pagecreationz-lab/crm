@@ -52,3 +52,5 @@ The local seed creates Super Admin, Admin, Manager, and Telecaller accounts. Cre
 ## Deployment note
 
 For production, use the Supabase transaction-pooler connection string as `DATABASE_URL`, keep `DB_POOL_MAX` small for serverless workloads, and provide a strong `JWT_SECRET`. Database credentials remain server-side and must never be exposed to React.
+
+If Vercel logs show `ENOTFOUND` for an IPv6-only `db.<project-ref>.supabase.co` address, open the project's **Connect** panel and select **Transaction pooler**. Replace the production `DATABASE_URL` with that URI, including its project-qualified username and port 6543. Alternatively, keep the existing direct URI and set `SUPABASE_POOLER_HOST` to just the displayed shared pooler hostname ending in `.pooler.supabase.com`. This version of the server will adapt the username and port automatically. Redeploy and verify that `/api/health` reports `postgresql`.

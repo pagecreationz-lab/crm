@@ -12,11 +12,16 @@ export function clearSession(response) {
   response.clearCookie(cookieName);
 }
 
+export function readSession(request) {
+  const token = request.cookies[cookieName];
+  return token ? jwt.verify(token, secret()) : null;
+}
+
 export function requireAuth(request, response, next) {
   const token = request.cookies[cookieName];
   if (!token) return response.status(401).json({ error: 'Authentication required' });
   try {
-    request.user = jwt.verify(token, secret());
+    request.user = readSession(request);
     next();
   } catch {
     response.status(401).json({ error: 'Session expired' });

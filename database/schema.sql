@@ -38,12 +38,14 @@ create table if not exists users (
 );
 create index if not exists users_organization_id_idx on users (organization_id);
 alter table users drop constraint if exists users_role_check;
-alter table users add constraint users_role_check check (role in ('super_admin','admin','manager','user'));
+alter table users add constraint users_role_check check (role in ('super_admin','admin','manager','team_leader','user'));
+alter table users add column if not exists manager_name text;
+alter table users add column if not exists team_leader text;
 
 create table if not exists role_permissions (
   id bigint generated always as identity primary key,
   organization_id bigint not null references organizations(id) on delete cascade,
-  role text not null check (role in ('admin','manager','user')),
+  role text not null check (role in ('admin','manager','team_leader','user')),
   permissions jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -214,7 +216,7 @@ create table if not exists properties (
   bhk text,
   price numeric(14,2) not null default 0 check (price >= 0),
   image_url text not null,
-  video_url text not null,
+  video_url text,
   status text not null default 'Available' check (status in ('Available','Reserved','Sold','Inactive')),
   created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
   unique (organization_id, property_code)
@@ -238,9 +240,8 @@ alter table properties add column if not exists area_sqft numeric(14,2)
     end
   ) stored;
 update properties set image_url='https://example.com/property-image.jpg' where image_url is null or btrim(image_url)='';
-update properties set video_url='https://example.com/property-video.mp4' where video_url is null or btrim(video_url)='';
 alter table properties alter column image_url set not null;
-alter table properties alter column video_url set not null;
+alter table properties alter column video_url drop not null;
 create index if not exists properties_organization_status_idx on properties (organization_id,status);
 create index if not exists properties_owner_id_idx on properties (owner_id);
 create index if not exists properties_organization_builder_created_idx on properties (organization_id,builder,created_at desc);
@@ -478,6 +479,9 @@ create table if not exists crm_notifications (
 );
 create index if not exists crm_notifications_user_unread_idx on crm_notifications (organization_id,user_id,created_at desc) where read_at is null;
 create index if not exists crm_notifications_lead_idx on crm_notifications (organization_id,lead_id);
+
+alter table role_permissions drop constraint if exists role_permissions_role_check;
+alter table role_permissions add constraint role_permissions_role_check check (role in ('admin','manager','team_leader','user'));
 
 create table if not exists audit_logs (
   id bigint generated always as identity primary key,

@@ -5,7 +5,10 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
-    proxy: { '/api': 'http://localhost:4173' }
+    proxy: {
+      '/api': 'http://localhost:4173',
+      '/uploads': 'http://localhost:4173'
+    }
   },
   build: { outDir: 'dist', emptyOutDir: true }
 });
