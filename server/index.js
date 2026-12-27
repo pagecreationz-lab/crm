@@ -42,7 +42,7 @@ app.use('/api', (request, response, next) => {
   const json = response.json.bind(response);
   response.json = async body => {
     const path = request.route?.path;
-    const background = request.method === 'GET' && ['/api/auth/me','/api/notifications'].includes(path);
+    const background = request.method === 'GET' && ['/api/auth/me','/api/notifications','/api/uploads/:filename'].includes(path);
     if (request.user && path && !request.auditRecorded && !background) {
       const action = path.endsWith('/import') ? 'import'
         : path === '/api/uploads' ? 'upload'
@@ -272,9 +272,37 @@ app.patch('/api/permissions', requireAuth, requireRole('super_admin'), async(req
 
 app.post('/api/uploads', requireAuth, requireCapability('property_records',true), express.raw({type:['image/*','video/*','application/octet-stream'],limit:'100mb'}), async(request,response)=>{
   const mime=String(request.headers['content-type']||'').split(';')[0];const isImage=mime.startsWith('image/');const isVideo=mime.startsWith('video/');if(!isImage&&!isVideo)return response.status(400).json({error:'Only image and video files are supported'});if(!Buffer.isBuffer(request.body)||!request.body.length)return response.status(400).json({error:'Upload is empty'});
-  const extension={"image/jpeg":'.jpg',"image/png":'.png',"image/webp":'.webp',"image/gif":'.gif',"video/mp4":'.mp4',"video/webm":'.webm',"video/quicktime":'.mov'}[mime]||(isImage?'.img':'.video');const filename=`${randomUUID()}${extension}`;await fs.writeFile(path.join(uploadRoot,filename),request.body);response.status(201).json({url:`/uploads/${filename}`,kind:isImage?'image':'video'});
+  const extension={"image/jpeg":'.jpg',"image/png":'.png',"image/webp":'.webp',"image/gif":'.gif',"video/mp4":'.mp4',"video/webm":'.webm',"video/quicktime":'.mov'}[mime]||(isImage?'.img':'.video');
+  const filename = `${randomUUID()}${extension}`;
+  if (usePostgres) {
+    await pool.query('insert into property_uploads (filename,organization_id,content_type,content) values ($1,$2,$3,$4)', [filename,request.user.organizationId,mime,request.body]);
+  } else {
+    await fs.writeFile(path.join(uploadRoot,filename),request.body);
+  }
+  response.status(201).json({url:`/uploads/${filename}`,kind:isImage?'image':'video'});
 });
 
+async function servePropertyUpload(request, response) {
+  const filename = request.params.filename;
+  if (!/^[a-f0-9-]{36}\.[a-z0-9]+$/i.test(filename)) return response.sendStatus(404);
+  if (usePostgres) {
+    const {rows} = await pool.query('select content_type,content from property_uploads where filename=$1 and organization_id=$2', [filename,request.user.organizationId]);
+    if (rows[0]) {
+      response.set('Cache-Control','private, no-store');
+      response.set('X-Content-Type-Options','nosniff');
+      response.set('Content-Security-Policy',"sandbox; default-src 'none'");
+      return response.type(rows[0].content_type).send(rows[0].content);
+    }
+    const legacy = await pool.query('select 1 from properties where organization_id=$1 and (image_url=$2 or video_url=$2) limit 1', [request.user.organizationId,`/uploads/${filename}`]);
+    if (!legacy.rowCount) return response.sendStatus(404);
+  }
+  return response.sendFile(filename, {root:uploadRoot, headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"sandbox; default-src 'none'"}}, error => {
+    if (error && !response.headersSent) response.sendStatus(error.status === 404 ? 404 : 500);
+  });
+}
+
+app.get('/api/uploads/:filename', requireAuth, requireCapability('property_records'), servePropertyUpload);
+app.get('/uploads/:filename', requireAuth, requireCapability('property_records'), servePropertyUpload);
 app.get('/api/users', requireAuth, requireCapability('security'), async (request,response) => {
   if (!usePostgres) return response.json({data:demoStore.users()});
   const result = await pool.query(`select id,name,email,role,manager_name,team_leader,is_active,created_at from users where organization_id=$1 order by name`,[request.user.organizationId]);
@@ -458,7 +486,7 @@ app.delete('/api/:resource/:id', requireAuth, requireResourceCapability(true), a
   response.json({ ok:true });
 });
 
-app.use('/uploads',express.static(uploadRoot,{fallthrough:false,maxAge:'1d'}));
+app.use('/uploads',(_request,response)=>response.sendStatus(404));
 app.use(express.static(path.join(root,'dist')));
 app.get('/{*splat}', (_request,response)=>response.sendFile(path.join(root,'dist','index.html')));
 

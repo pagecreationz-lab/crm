@@ -480,6 +480,16 @@ create table if not exists crm_notifications (
 create index if not exists crm_notifications_user_unread_idx on crm_notifications (organization_id,user_id,created_at desc) where read_at is null;
 create index if not exists crm_notifications_lead_idx on crm_notifications (organization_id,lead_id);
 
+create table if not exists public.property_uploads (
+  filename text primary key,
+  organization_id bigint not null references public.organizations(id) on delete cascade,
+  content_type text not null,
+  content bytea not null,
+  created_at timestamptz not null default now()
+);
+alter table public.property_uploads enable row level security;
+revoke all on table public.property_uploads from anon, authenticated;
+
 alter table role_permissions drop constraint if exists role_permissions_role_check;
 alter table role_permissions add constraint role_permissions_role_check check (role in ('admin','manager','team_leader','user'));
 

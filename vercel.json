@@ -7,6 +7,10 @@
   },
   "rewrites": [
     {
+      "source": "/uploads/:filename",
+      "destination": "/api/index?path=uploads/:filename"
+    },
+    {
       "source": "/api/:path*",
       "destination": "/api/index?path=:path*"
     },
