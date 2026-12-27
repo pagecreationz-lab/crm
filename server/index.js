@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { pool } from './db.js';
 import { clearSession, issueSession, readSession, requireAuth, requireRole } from './auth.js';
 import { demoStore } from './demo-store.js';
+import { propertyThumbnail } from './property-preview.js';
 
 const app = express();
 const port = Number(process.env.PORT || 4173);
@@ -42,7 +43,7 @@ app.use('/api', (request, response, next) => {
   const json = response.json.bind(response);
   response.json = async body => {
     const path = request.route?.path;
-    const background = request.method === 'GET' && ['/api/auth/me','/api/notifications','/api/uploads/:filename'].includes(path);
+    const background = request.method === 'GET' && ['/api/auth/me','/api/notifications','/api/uploads/:filename','/api/property-preview/:id'].includes(path);
     if (request.user && path && !request.auditRecorded && !background) {
       const action = path.endsWith('/import') ? 'import'
         : path === '/api/uploads' ? 'upload'
@@ -303,6 +304,16 @@ async function servePropertyUpload(request, response) {
 
 app.get('/api/uploads/:filename', requireAuth, requireCapability('property_records'), servePropertyUpload);
 app.get('/uploads/:filename', requireAuth, requireCapability('property_records'), servePropertyUpload);
+
+app.get('/api/property-preview/:id', requireAuth, requireCapability('property_records'), async (request,response) => {
+  if (!/^\d{1,18}$/.test(request.params.id)) return response.sendStatus(404);
+  const property = usePostgres
+    ? (await pool.query('select image_url from properties where id=$1 and organization_id=$2', [request.params.id,request.user.organizationId])).rows[0]
+    : demoStore.list('properties').find(item => String(item.id) === request.params.id);
+  if (!property) return response.sendStatus(404);
+  response.set('Cache-Control','private, no-store');
+  response.json({thumbnail:await propertyThumbnail(property.image_url)});
+});
 app.get('/api/users', requireAuth, requireCapability('security'), async (request,response) => {
   if (!usePostgres) return response.json({data:demoStore.users()});
   const result = await pool.query(`select id,name,email,role,manager_name,team_leader,is_active,created_at from users where organization_id=$1 order by name`,[request.user.organizationId]);

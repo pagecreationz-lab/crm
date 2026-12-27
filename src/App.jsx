@@ -368,7 +368,7 @@ function DataModule({module,rows,properties=[],masters=[],nearbyLocations=[],tel
       {filtered.length>0&&<div className="property-results-head"><span/><label className="select-all-cards"><input type="checkbox" aria-label="Select all visible properties" checked={allSelected} onChange={toggleAll}/> Select all</label></div>}
       {filtered.length?<div className="property-card-grid">{filtered.map((row,rowIndex)=><article key={row.id} className={`property-listing-card ${selected.has(row.id)?'selected':''} ${mayModify?'clickable':''}`} role={mayModify?'button':undefined} tabIndex={mayModify?0:undefined} onClick={event=>{if(mayModify&&!event.target.closest('a,button,input,label'))openRecord(row)}} onKeyDown={event=>{if(mayModify&&event.target===event.currentTarget&&['Enter',' '].includes(event.key)){event.preventDefault();openRecord(row)}}}>
         <div className="property-card-media">
-          <PropertyImage key={row.image_url || ''} url={row.image_url} title={row.title || `Property ${rowIndex+1}`}/>
+          <PropertyImage key={row.image_url || ''} propertyId={row.id} url={row.image_url} title={row.title || `Property ${rowIndex+1}`}/>
           <label className="property-card-select"><input type="checkbox" aria-label={`Select ${row.title||`property ${rowIndex+1}`}`} checked={selected.has(row.id)} onChange={()=>toggle(row.id)}/><span>{selected.has(row.id)?'✓':rowIndex+1}</span></label>
           <span className="property-card-status"><Badge value={row.status||'Available'}/></span>
         </div>
@@ -481,9 +481,12 @@ function downloadCsv(filename,headers,rows){const encode=value=>`"${String(value
 function parseCsvText(text){const matrix=[];let row=[],cell='',quoted=false;const source=String(text).replace(/^\uFEFF/,'');for(let index=0;index<source.length;index++){const char=source[index];if(char==='"'){if(quoted&&source[index+1]==='"'){cell+='"';index++}else quoted=!quoted}else if(char===','&&!quoted){row.push(cell.trim());cell=''}else if((char==='\n'||char==='\r')&&!quoted){if(char==='\r'&&source[index+1]==='\n')index++;row.push(cell.trim());if(row.some(value=>value!==''))matrix.push(row);row=[];cell=''}else cell+=char}row.push(cell.trim());if(row.some(value=>value!==''))matrix.push(row);if(matrix.length<2)return[];const headers=matrix[0].map(value=>value.trim().toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,''));return matrix.slice(1).map(values=>Object.fromEntries(headers.map((header,index)=>[header,values[index]??''])))}
 function roleName(role){return {super_admin:'Super Admin',admin:'Admin',manager:'Manager',team_leader:'Team Leader',user:'Telecaller',edit:'View & edit',view:'View only',none:'No access'}[role]||role}
 function accountName(user){return roleName(user?.role)||user?.name||''}
-function PropertyImage({url, title}) {
+function PropertyImage({propertyId, url, title}) {
   const [failed, setFailed] = useState(false);
+  const [preview, setPreview] = useState(undefined);
+  const previewRef = useRef(null);
   let source = url;
+  let needsPreview = false;
   if (url) {
     try {
       const link = new URL(url);
@@ -492,11 +495,36 @@ function PropertyImage({url, title}) {
           : link.searchParams.get('v') || link.pathname.match(/^\/(?:shorts|embed|live)\/([^/]+)/)?.[1];
         if (/^[\w-]{11}$/.test(id || '')) source = `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
       }
-      if (['instagram.com','www.instagram.com','facebook.com','www.facebook.com','www.nobroker.in','nobroker.in'].includes(link.hostname)) source = null;
+      needsPreview = ['instagram.com','www.instagram.com','facebook.com','www.facebook.com','m.facebook.com','fb.watch','www.nobroker.in','nobroker.in'].includes(link.hostname);
+      if (needsPreview) source = preview;
     } catch { /* Relative uploaded file URLs remain valid. */ }
   }
-  if (!source || failed) return <div className="property-image-placeholder"><span>⌂</span><small>{url ? 'Preview unavailable' : 'Property image'}</small>{url && <a href={url} target="_blank" rel="noreferrer">Open media link</a>}</div>;
-  return <img src={source} alt={title} loading="lazy" onError={() => setFailed(true)}/>;
+  useEffect(() => {
+    if (!needsPreview || !propertyId) return;
+    let active = true;
+    let started = false;
+    const load = () => {
+      if (started) return;
+      started = true;
+      api(`/property-preview/${encodeURIComponent(propertyId)}`)
+        .then(result => { if (active) setPreview(result.thumbnail || null); })
+        .catch(() => { if (active) setPreview(null); });
+    };
+    const observer = typeof IntersectionObserver === 'function'
+      ? new IntersectionObserver(entries => {
+          if (entries.some(entry => entry.isIntersecting)) {
+            observer.disconnect();
+            load();
+          }
+        }, {rootMargin:'200px'})
+      : null;
+    if (observer && previewRef.current) observer.observe(previewRef.current);
+    else load();
+    return () => { active = false; observer?.disconnect(); };
+  }, [needsPreview, propertyId, url]);
+  const loadingPreview = needsPreview && preview === undefined;
+  if (!source || failed) return <div ref={previewRef} className="property-image-placeholder"><span>⌂</span><small>{loadingPreview ? 'Loading preview…' : url ? 'Preview unavailable' : 'Property image'}</small>{url && <a href={url} target="_blank" rel="noreferrer">Open media link</a>}</div>;
+  return <img src={source} alt={needsPreview ? `Linked page preview for ${title}` : title} loading="lazy" referrerPolicy={needsPreview ? 'no-referrer' : undefined} onError={() => setFailed(true)}/>;
 }
 
 function pageTitle(route){return NAV.find(n=>n.id===route)?.label||NAV.flatMap(n=>n.children||[]).find(n=>n.id===route)?.label||'Ease Home CRM'}
