@@ -12,6 +12,18 @@
 .permission-editor{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:24px;margin-bottom:18px;padding:22px;border:1px solid var(--line);border-radius:16px;background:#fff;box-shadow:var(--shadow);overflow-x:auto}.permission-grid{display:grid;grid-template-columns:minmax(150px,1.25fr) repeat(4,minmax(120px,1fr));align-items:center;gap:9px 12px;min-width:660px}.permission-grid>b{color:#7d8798;font-size:.68rem;text-transform:uppercase;letter-spacing:.06em}.permission-grid>span{font-size:.78rem;font-weight:700}.permission-grid select{height:38px;padding:0 30px 0 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}.media-upload-field{grid-column:1/-1}.upload-choice{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px;margin-top:8px;padding:10px;border:1px dashed #cbd6e3;border-radius:9px;background:#f8fafc;color:var(--muted);font-size:.72rem}.upload-choice input{height:auto!important;margin:0!important;padding:0!important;border:0!important;background:transparent!important}.upload-choice small{color:var(--brand-dark);font-weight:800}.form-error{margin:12px 0 0;color:var(--danger);font-size:.78rem}
 .security-grid > .security-card { min-width: 0; overflow-x: auto; }
 .audit-pagination { display: flex; justify-content: flex-end; padding: 12px 16px; }
+.security-page-header .page-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.security-page-header .page-actions button {
+  white-space: nowrap;
+}
+.role-picker { width: min(420px, 100%); }
+.role-picker .form-grid { grid-template-columns: 1fr; }
+@media (max-width: 900px) {
+  .security-page-header .page-actions { justify-content: flex-start; }
+}
 .textarea-field{grid-column:1/-1}.form-grid textarea{width:100%;min-height:92px;margin-top:8px;padding:13px 15px;border:1px solid #d9e0e9;border-radius:10px;background:#fff;color:var(--ink);font:inherit;resize:vertical;outline:none}.form-grid textarea:focus{border-color:var(--brand);box-shadow:0 0 0 4px var(--brand-soft)}
 .currency-input{position:relative;display:block}.currency-input>span{position:absolute;z-index:1;left:14px;top:50%;transform:translateY(-50%);color:var(--ink);font-weight:800}.currency-input>input{width:100%;padding-left:34px!important}.property-filters .currency-input{margin-top:0}.property-filters .currency-input>input{margin-top:0}
 .readonly-field input,.readonly-field select,.readonly-field textarea{background:#f3f6f9;color:#5e697b;cursor:not-allowed}.readonly-field{color:var(--brand-dark)!important}

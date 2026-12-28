@@ -88,6 +88,18 @@ const NAV=[
 ];
 const RESOURCES=['leads','properties','inspections','visits','bookings','media','followups','campaigns','master_items','builders','brokers','nearby_locations','telecaller_statuses','notification_logs'];
 const USER_MODULE={resource:'users',title:'Team member',add:'Add Team Member',fields:[['name','Full name'],['email','Email address'],['password','Password'],['role','Role']],required:['name','email','role'],createRequired:['password']};
+const STAFF_ROLES = ['admin','manager','team_leader','user'];
+
+function addStaffModule(role) {
+  return {
+    ...USER_MODULE,
+    add: `Add ${roleName(role)}`,
+    submitLabel: `Add ${roleName(role)}`,
+    defaults: {role},
+    fieldOptions: {role:[role]},
+    readOnlyFields: ['role']
+  };
+}
 const TEAM_FIELDS = [['manager_name', 'Manager'], ['team_leader', 'Team leader']];
 const TEAM_MODULE = { resource:'telecallers', fields:TEAM_FIELDS };
 const PROPERTY_NOTIFICATION_QUEUE = {
@@ -395,7 +407,83 @@ function DataModule({module,rows,properties=[],masters=[],nearbyLocations=[],tel
 }
 function Masters({properties,go}){return <><PageHeader title="Masters" subtitle="Reusable business data that powers every CRM workflow."><button className="primary-action" onClick={()=>go('properties')}>Manage properties</button></PageHeader><div className="master-grid"><MasterCard title="Builders" icon="▦" data={countBy(properties,'builder')}/><MasterCard title="Locations" icon="⌖" data={countBy(properties,'location')}/><MasterCard title="Property Types" icon="⌂" data={countBy(properties,'property_type')}/><MasterCard title="Lead Sources" icon="◎" data={{Website:18,Referral:12,Campaign:9,'Walk-in':7}}/></div></>}
 function MasterCard({title,icon,data}){return <article className="master-card"><div className="master-icon">{icon}</div><h3>{title}</h3><p>Shared across enquiries and reports</p><div className="chip-list">{Object.entries(data).map(([k,v])=><span key={k}>{k}<b>{v}</b></span>)}</div></article>}
-function Security({users,current,editable=false,permissions,updatePermissions,open,remove}){const isSuperAdmin=current.role==='super_admin';const rows=[['CRM Operations menus','crm_records'],['Customer enquiries','customer_records'],['Property details','property_records'],['Team accounts','security'],['Reports','reports'],['White-label brand','white_label']];return <><PageHeader title="Security Settings" subtitle="Only Super Admin can grant or revoke CRM Operations access for Admin, Manager, Team Leader and Telecaller.">{editable&&<button className="primary-action" onClick={()=>open(USER_MODULE)}>＋ Add Team Member</button>}</PageHeader>{isSuperAdmin&&<PermissionEditor permissions={permissions} onSave={updatePermissions}/>}<div className="security-grid"><div className="security-card"><div className="card-title"><div><h3>Team access</h3><p>{users.length} active CRM accounts</p></div><Badge value={editable?'Full control':'View only'}/></div>{users.map(u=><div className="team-row" key={u.id}><span>{initials(accountName(u))}</span><div><strong>{u.name}</strong><small>{u.email}</small></div><Badge value={roleName(u.role)}/>{(editable||(['super_admin','admin'].includes(current.role)&&u.role==='user'))&&<div className="actions">{['super_admin','admin'].includes(current.role)&&u.role==='user'&&<button onClick={()=>open(TEAM_MODULE,u)}>Assign team</button>}{editable&&<><button onClick={()=>open(USER_MODULE,u)}>Edit</button>{String(u.id)!==String(current.id)&&<button className="danger" onClick={()=>remove('users',u.id)}>Delete</button>}</>}</div>}</div>)}</div><div className="security-card"><h3>Permission matrix</h3><table><thead><tr><th>Capability</th><th>Super Admin</th><th>Admin</th><th>Manager</th><th>Team Leader</th><th>Telecaller</th></tr></thead><tbody>{rows.map(([label,key])=><tr key={key}><td>{label}</td><td>{roleName('Full')}</td><td>{roleName(permissions.admin?.[key]||'none')}</td><td>{roleName(permissions.manager?.[key]||'none')}</td><td>{roleName(permissions.team_leader?.[key]||'none')}</td><td>{roleName(permissions.user?.[key]||'none')}</td></tr>)}</tbody></table><p className="session-note">Signed in as <b>{current.email}</b></p></div></div></>}
+function Security({users,current,editable=false,permissions,updatePermissions,open,remove}) {
+  const isSuperAdmin = current.role === 'super_admin';
+  const [selectedRole, setSelectedRole] = useState(null);
+  const rows = [
+    ['CRM Operations menus','crm_records'], ['Customer enquiries','customer_records'],
+    ['Property details','property_records'], ['Team accounts','security'],
+    ['Reports','reports'], ['White-label brand','white_label']
+  ];
+  const canManage = member => editable && (isSuperAdmin || member.role !== 'super_admin');
+  const canAssignTeam = member => ['super_admin','admin'].includes(current.role) && member.role === 'user';
+  function editStaff(member) {
+    open({
+      ...USER_MODULE,
+      editTitle: `Edit ${roleName(member.role)}`,
+      fieldOptions: {role:isSuperAdmin ? FIELD_OPTIONS.role : STAFF_ROLES}
+    }, member);
+  }
+  function confirmRole(event) {
+    event.preventDefault();
+    if (!editable || !STAFF_ROLES.includes(selectedRole)) return;
+    open(addStaffModule(selectedRole));
+    setSelectedRole(null);
+  }
+  return <>
+    <PageHeader title="Security Settings" className="security-page-header">
+      {editable && <button type="button" className="primary-action" onClick={() => setSelectedRole('')}>Add</button>}
+    </PageHeader>
+    {editable && selectedRole !== null && <div className="modal-backdrop" onMouseDown={event => {if (event.target === event.currentTarget) setSelectedRole(null);}}>
+      <div className="record-modal role-picker" role="dialog" aria-modal="true" aria-labelledby="role-picker-title" onKeyDown={event => {if (event.key === 'Escape') setSelectedRole(null);}}>
+        <button type="button" className="close-modal" aria-label="Close role selector" onClick={() => setSelectedRole(null)}>×</button>
+        <h2 id="role-picker-title">Select role</h2>
+        <form onSubmit={confirmRole}>
+          <div className="form-grid">
+            <label>Role
+              <select value={selectedRole} onChange={event => setSelectedRole(event.target.value)} required autoFocus>
+                <option value="">Select a role</option>
+                {STAFF_ROLES.map(role => <option key={role} value={role}>{roleName(role)}</option>)}
+              </select>
+            </label>
+          </div>
+          <div className="modal-actions">
+            <button type="button" className="secondary-action" onClick={() => setSelectedRole(null)}>Cancel</button>
+            <button className="primary-action" disabled={!STAFF_ROLES.includes(selectedRole)}>Confirm</button>
+          </div>
+        </form>
+      </div>
+    </div>}
+    {isSuperAdmin && <PermissionEditor permissions={permissions} onSave={updatePermissions}/>}
+    <div className="security-grid">
+      <div className="security-card">
+        <div className="card-title">
+          <div><h3>Team access</h3><p>{users.length} active CRM accounts</p></div>
+          <Badge value={editable?'Full control':'View only'}/>
+        </div>
+        {users.map(member => <div className="team-row" key={member.id}>
+          <span>{initials(accountName(member))}</span>
+          <div><strong>{member.name}</strong><small>{member.email}</small></div>
+          <Badge value={roleName(member.role)}/>
+          {(canManage(member) || canAssignTeam(member)) && <div className="actions">
+            {canAssignTeam(member) && <button onClick={() => open(TEAM_MODULE,member)}>Assign team</button>}
+            {canManage(member) && <>
+              <button aria-label={`Edit ${member.name}`} onClick={() => editStaff(member)}>Edit</button>
+              {String(member.id)!==String(current.id) && <button className="danger" aria-label={`Delete ${member.name}`} onClick={() => remove('users',member.id)}>Delete</button>}
+            </>}
+          </div>}
+        </div>)}
+      </div>
+      <div className="security-card">
+        <h3>Permission matrix</h3>
+        <table><thead><tr><th>Capability</th><th>Super Admin</th>{STAFF_ROLES.map(role => <th key={role}>{roleName(role)}</th>)}</tr></thead>
+          <tbody>{rows.map(([label,key]) => <tr key={key}><td>{label}</td><td>Full</td>{STAFF_ROLES.map(role => <td key={role}>{roleName(permissions[role]?.[key] || 'none')}</td>)}</tr>)}</tbody>
+        </table>
+        <p className="session-note">Signed in as <b>{current.email}</b></p>
+      </div>
+    </div>
+  </>;
+}
 function PermissionEditor({permissions,onSave}){const[draft,setDraft]=useState(()=>structuredClone({...FALLBACK_ACCESS,...permissions}));useEffect(()=>setDraft(structuredClone({...FALLBACK_ACCESS,...permissions})),[permissions]);const capabilities=[['crm_records','CRM Operations menus'],['customer_records','Customer enquiries'],['property_records','Property details'],['security','Security settings'],['reports','Reports'],['white_label','White-label brand']];const roles=['admin','manager','team_leader','user'];function change(role,key,value){setDraft(current=>({...current,[role]:{...current[role],[key]:value}}))}return <form className="permission-editor" onSubmit={e=>{e.preventDefault();onSave(Object.fromEntries(roles.map(role=>[role,draft[role]])))}}><div className="permission-grid"><b>Capability</b>{roles.map(role=><b key={role}>{roleName(role)}</b>)}{capabilities.map(([key,label])=><React.Fragment key={key}><span>{label}</span>{roles.map(role=><select key={role} aria-label={`${roleName(role)} – ${label}`} value={draft[role]?.[key]||'none'} onChange={e=>change(role,key,e.target.value)}><option value="none">No access</option><option value="view">View only</option><option value="edit">View & edit</option></select>)}</React.Fragment>)}</div><button className="primary-action">Save access</button></form>}
 function AccessDenied(){return <div className="access-denied"><span>◇</span><h2>Security settings are restricted</h2><p>Only Super Admin and Admin accounts can view this area.</p></div>}
 function WhiteLabel({brand,setBrand,notify,readOnly=false}){const[draft,setDraft]=useState(brand);const[logoError,setLogoError]=useState('');useEffect(()=>setDraft(brand),[brand]);function chooseLogo(e){const file=e.target.files?.[0];if(!file)return;setLogoError('');if(!['image/png','image/jpeg','image/webp','image/svg+xml'].includes(file.type)){setLogoError('Choose a PNG, JPG, WEBP or SVG image.');e.target.value='';return}if(file.size>1500000){setLogoError('Logo must be smaller than 1.5 MB.');e.target.value='';return}const reader=new FileReader();reader.onload=()=>setDraft(current=>({...current,logo:String(reader.result)}));reader.onerror=()=>setLogoError('The logo could not be read. Please try another file.');reader.readAsDataURL(file)}function save(e){e.preventDefault();if(readOnly)return;setBrand(draft);recordActivity('apply_brand','white_label');notify('White-label settings applied')}return <><PageHeader title="White-label Setup" subtitle={readOnly?'View-only brand access.':'Make the CRM completely yours—brand, colors and identity.'}/><form className="brand-editor" onSubmit={save}><div className="brand-preview" style={{background:draft.color}}><BrandMark brand={draft}/><h2>{draft.name}</h2><p>REAL ESTATE CRM</p></div><div className="brand-fields"><label>Brand name<input disabled={readOnly} value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/></label><label>Logo initials<input disabled={readOnly} value={draft.short} maxLength="3" onChange={e=>setDraft({...draft,short:e.target.value.toUpperCase()})}/></label><label>Primary color<input disabled={readOnly} type="color" value={draft.color} onChange={e=>setDraft({...draft,color:e.target.value})}/></label><label>Accent color<input disabled={readOnly} type="color" value={draft.accent} onChange={e=>setDraft({...draft,accent:e.target.value})}/></label><div className="brand-logo-upload"><strong>Brand logo</strong><p>Upload a PNG, JPG, WEBP or SVG logo (maximum 1.5 MB).</p>{!readOnly&&<label className="logo-file-button">Choose logo<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={chooseLogo}/></label>}{draft.logo&&<button type="button" className="secondary-action" disabled={readOnly} onClick={()=>setDraft({...draft,logo:''})}>Remove logo</button>}{logoError&&<small className="form-error">{logoError}</small>}</div>{!readOnly&&<button className="primary-action">Apply brand</button>}</div></form></>}
@@ -448,7 +536,7 @@ function RecordModal({module,record,onClose,onSave}){
   return <div className="modal-backdrop" onMouseDown={event=>event.target===event.currentTarget&&onClose()}><div className="record-modal">
     <button className="close-modal" onClick={onClose}>×</button>
     <p className="kicker teal">{record?'UPDATE RECORD':'NEW RECORD'}</p>
-    <h2>{record?'Edit':module.add}</h2>
+    <h2>{record?(module.editTitle || 'Edit'):module.add}</h2>
     <p>{module.resource==='properties'?'Paste a media link or upload a local property file.':'Complete the fields below.'}</p>
     <form onSubmit={submit}><div className="form-grid">{visibleFields.map(([key,label])=><label key={key} className={`${key==='image_url'||key==='video_url'?'media-upload-field ':''}${textareas.has(key)?'textarea-field ':''}${readOnlyFields.has(key)?'readonly-field':''}`}>
       {label}
@@ -461,7 +549,7 @@ function ChartCard({title,caption,children}){return <article className="chart-ca
 function Donut({data,colors}){const entries=Object.entries(data).filter(([,v])=>v>0);const total=entries.reduce((a,[,v])=>a+v,0)||1;let cursor=0;const stops=entries.map(([,v],i)=>{const start=cursor;cursor+=v/total*100;return `${colors[i%colors.length]} ${start}% ${cursor}%`}).join(',');return <div className="donut-wrap"><div className="donut-chart" style={{background:entries.length?`conic-gradient(${stops})`:'#e8edf2'}}><span><b>{total===1&&entries.length===0?0:total}</b>Total</span></div><div className="chart-legend">{entries.map(([k,v],i)=><div key={k}><i style={{background:colors[i%colors.length]}}/><span>{k}</span><b>{v}</b></div>)}</div></div>}
 function Bars({data,color}){const entries=Object.entries(data);const max=Math.max(...entries.map(([,v])=>v),1);return <div className="bar-chart">{entries.length?entries.map(([k,v])=><div className="bar-column" key={k}><div className="bar-track"><i style={{height:`${v/max*100}%`,background:color}}><b>{v}</b></i></div><span>{k}</span></div>):<div className="no-chart">No data yet</div>}</div>}
 function Stat({label,value,icon,onClick}){return <button type="button" className="stat-card" onClick={onClick} aria-label={`Open ${label}`}><span>{icon}</span><div><b>{value}</b><small>{label}</small></div></button>}
-function PageHeader({title,subtitle,children}){return <div className="page-header"><div><p className="eyebrow">EASE HOME CRM</p><h1>{title}</h1><p>{subtitle}</p></div><div className="page-actions">{children}</div></div>}
+function PageHeader({title,subtitle,children,className=''}){return <div className={`page-header ${className}`.trim()}><div><p className="eyebrow">EASE HOME CRM</p><h1>{title}</h1>{subtitle&&<p>{subtitle}</p>}</div><div className="page-actions">{children}</div></div>}
 function Badge({value}){const v=String(value||'');const kind=/available|active|interested|qualified|completed|published|registered|excellent|full|yes/i.test(v)?'good':/not interested|cancelled|no show|unqualified|inactive|no$/i.test(v)?'bad':/pending|scheduled|reserved|medium|draft/i.test(v)?'warn':'';return <span className={`badge ${kind}`}>{v||'—'}</span>}
 function Loading(){return <div className="loading"><span>EH</span><p>Loading CRM data…</p></div>}
 function countBy(rows,key){return rows.reduce((a,r)=>{const value=r[key]||'Unassigned';a[value]=(a[value]||0)+1;return a},{})}
