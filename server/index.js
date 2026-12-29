@@ -121,9 +121,8 @@ app.get('/api/telecallers', requireAuth, requireCapability('customer_records'), 
 });
 
 app.patch('/api/telecallers/:id', requireAuth, requireRole('super_admin','admin'), async (request, response) => {
-  const assignment = pick(request.body, ['manager_name', 'team_leader']);
-  const manager = String(assignment.manager_name ?? '').trim() || null;
-  const leader = String(assignment.team_leader ?? '').trim() || null;
+  const assignment = await resolveNewStaffAssignment(request.user.organizationId, 'user', request.body, true);
+  const {manager_name:manager,team_leader:leader} = assignment;
   if (!usePostgres) {
     const caller = demoStore.users().find(person => person.role === 'user' && String(person.id) === request.params.id);
     if (!caller) throw httpError(404, 'Telecaller not found');
@@ -337,13 +336,19 @@ app.patch('/api/users/:id', requireAuth, requireCapability('security',true), asy
   if(role&&!ACCOUNT_ROLES.includes(role))return response.status(400).json({error:'Invalid role'});
   if(role==='super_admin' && request.user.role!=='super_admin') throw httpError(403, 'Only Super Admin can grant that role');
   await protectSuperAdminAccount(request);
-  if(!usePostgres){const user=demoStore.updateUser(request.params.id,{name,email,password,role});return user?response.json({data:user}):response.status(404).json({error:'User not found'})}
+  const existing = usePostgres
+    ? (await pool.query('select role from users where id=$1 and organization_id=$2',[request.params.id,request.user.organizationId])).rows[0]
+    : demoStore.user(request.params.id);
+  if (!existing) return response.status(404).json({error:'User not found'});
+  const assignmentChanged = Object.hasOwn(request.body,'manager_id') || Object.hasOwn(request.body,'team_leader_id') || (role && role !== existing.role);
+  const assignment = assignmentChanged ? await resolveNewStaffAssignment(request.user.organizationId,role || existing.role,request.body) : {};
+  if(!usePostgres){const user=demoStore.updateUser(request.params.id,{name,email,password,role,...assignment});return user?response.json({data:user}):response.status(404).json({error:'User not found'})}
   const fields=[];const values=[];
-  for(const [field,value] of Object.entries({name,email:email?.toLowerCase(),role})){if(value!==undefined&&value!==''){fields.push(`${field}=$${fields.length+1}`);values.push(value)}}
+  for(const [field,value] of Object.entries({name,email:email?.toLowerCase(),role,...assignment})){if(value!==undefined&&value!==''){fields.push(`${field}=$${fields.length+1}`);values.push(value)}}
   if(password){fields.push(`password_hash=$${fields.length+1}`);values.push(await bcrypt.hash(password,12))}
   if(!fields.length)return response.status(400).json({error:'No valid user fields supplied'});
   values.push(request.params.id,request.user.organizationId);
-  const result=await pool.query(`update users set ${fields.join(',')} where id=$${fields.length+1} and organization_id=$${fields.length+2} returning id,organization_id,name,email,role,is_active,created_at`,values);
+  const result=await pool.query(`update users set ${fields.join(',')} where id=$${fields.length+1} and organization_id=$${fields.length+2} returning id,organization_id,name,email,role,is_active,created_at,manager_name,team_leader`,values);
   if(!result.rowCount)return response.status(404).json({error:'User not found'});
   await audit(request,'update','users',request.params.id);
   response.json({data:result.rows[0]});
@@ -570,17 +575,22 @@ function normalizeLeadLocations(payload){
 function normalizeMobile(value){return String(value||'').replace(/\D/g,'')}
 function duplicateLeadMessage(lead){return `Mobile number already exists for ${lead.name}. Assigned Telecaller: ${lead.telecaller||lead.owner_name||'Unassigned'}`}
 function httpError(status,message){const error=new Error(message);error.status=status;return error}
-async function resolveNewStaffAssignment(organizationId, role, payload) {
+async function resolveNewStaffAssignment(organizationId, role, payload, allowNames = false) {
   const assignment = {manager_name:null,team_leader:null};
   const needed = role === 'team_leader' ? [['manager_id','manager','manager_name','Manager']]
     : role === 'user' ? [['manager_id','manager','manager_name','Manager'],['team_leader_id','team_leader','team_leader','Team Leader']] : [];
   for (const [key,expectedRole,field,label] of needed) {
     const id = String(payload[key] ?? '');
-    if (!/^\d{1,18}$/.test(id)) throw httpError(400, `Select an existing ${label}`);
-    const member = usePostgres
-      ? (await pool.query('select name from users where id=$1 and organization_id=$2 and role=$3 and is_active=true',[id,organizationId,expectedRole])).rows[0]
-      : demoStore.users().find(person => String(person.id)===id && person.role===expectedRole && person.is_active!==false);
+    const legacyName = allowNames && !Object.hasOwn(payload,key) ? String(payload[field] ?? '').trim() : '';
+    if (!/^\d{1,18}$/.test(id) && !legacyName) throw httpError(400, `Select an existing ${label}`);
+    const members = usePostgres
+      ? (await pool.query(`select name,manager_name from users where ${legacyName?'name':'id'}=$1 and organization_id=$2 and role=$3 and is_active=true limit 2`,[legacyName || id,organizationId,expectedRole])).rows
+      : demoStore.users().filter(person => (legacyName ? person.name===legacyName : String(person.id)===id) && person.role===expectedRole && person.is_active!==false);
+    const member = members.length === 1 ? members[0] : null;
     if (!member) throw httpError(400, `Selected ${label} is no longer available`);
+    if (expectedRole === 'team_leader' && member.manager_name !== assignment.manager_name) {
+      throw httpError(400, 'Select a Team Leader assigned to the selected Manager');
+    }
     assignment[field] = member.name;
   }
   return assignment;

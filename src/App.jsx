@@ -89,30 +89,53 @@ const NAV=[
 const RESOURCES=['leads','properties','inspections','visits','bookings','media','followups','campaigns','master_items','builders','brokers','nearby_locations','telecaller_statuses','notification_logs'];
 const USER_MODULE={resource:'users',title:'Team member',add:'Add Team Member',fields:[['name','Full name'],['email','Email address'],['password','Password'],['role','Role']],required:['name','email','role'],createRequired:['password']};
 const STAFF_ROLES = ['admin','manager','team_leader','user'];
+const STAFF_ASSIGNMENT_FIELDS = [['manager_id','Manager'],['team_leader_id','Team Leader']];
+
+function staffOptions(users, role) {
+  return users.filter(person => person.role === role && person.is_active !== false)
+    .map(person => ({value:String(person.id),label:`${person.name} · ${person.email}`}));
+}
+
+function leadersForManager(users, managerId) {
+  const manager = users.find(person => person.role === 'manager' && person.is_active !== false && String(person.id) === String(managerId));
+  if (!manager) return [];
+  return staffOptions(users.filter(person => person.manager_name === manager.name), 'team_leader');
+}
+
+function staffAssignmentConfig(users, member) {
+  const manager = users.find(person => person.role === 'manager' && person.is_active !== false && person.name === member?.manager_name);
+  const managerId = manager ? String(manager.id) : '';
+  const leader = users.find(person => person.role === 'team_leader' && person.is_active !== false &&
+    person.name === member?.team_leader && person.manager_name === manager?.name);
+  return {
+    staffAssignment: true,
+    staffUsers: users,
+    defaults: {manager_id:managerId,team_leader_id:leader ? String(leader.id) : ''},
+    fieldOptions: {manager_id:staffOptions(users,'manager')}
+  };
+}
 
 function addStaffModule(role, users = []) {
-  const assignments = role === 'team_leader' ? [['manager_id','Manager']]
-    : role === 'user' ? [['manager_id','Manager'],['team_leader_id','Team Leader']] : [];
-  const options = expectedRole => users
-    .filter(person => person.role === expectedRole && person.is_active !== false)
-    .map(person => ({value:String(person.id),label:`${person.name} · ${person.email}`}));
-  const managers = options('manager');
-  const leaders = options('team_leader');
+  const assignments = role === 'team_leader' ? STAFF_ASSIGNMENT_FIELDS.slice(0,1)
+    : role === 'user' ? STAFF_ASSIGNMENT_FIELDS : [];
+  const config = staffAssignmentConfig(users);
+  const managers = config.fieldOptions.manager_id;
+  const leaders = staffOptions(users,'team_leader');
   const missing = assignments.filter(([key]) => key === 'manager_id' ? !managers.length : !leaders.length).map(([,label])=>label);
   return {
     ...USER_MODULE,
+    ...config,
     add: `Add ${roleName(role)}`,
     submitLabel: `Add ${roleName(role)}`,
     fields: [...USER_MODULE.fields,...assignments],
     required: [...USER_MODULE.required,...assignments.map(([key]) => key)],
-    defaults: {role},
-    fieldOptions: {role:[role],manager_id:managers,team_leader_id:leaders},
+    defaults: {...config.defaults,role},
+    fieldOptions: {...config.fieldOptions,role:[role]},
     formDescription: missing.length ? `Create an active ${missing.join(' and ')} account first.` : undefined,
     readOnlyFields: ['role']
   };
 }
 const TEAM_FIELDS = [['manager_name', 'Manager'], ['team_leader', 'Team leader']];
-const TEAM_MODULE = { resource:'telecallers', fields:TEAM_FIELDS };
 const PROPERTY_NOTIFICATION_QUEUE = {
   resource:'leads',
   title:'Future Buy enquiries',
@@ -216,9 +239,6 @@ function CRM({user,onLogout}){
   const propertyQueue = pendingPropertyNotifications(store.leads || [], store.notification_logs || [], user);
   let modalModule = modal?.module;
   if (modalModule?.resource === 'leads') modalModule = customerAssignmentForm(modalModule, modal.record, user, directory);
-  if (modalModule?.resource === 'telecallers') {
-    modalModule = {...modalModule, fieldOptions:{manager_name:directory.managers || [], team_leader:directory.teamLeaders || []}};
-  }
   return <div className="crm-shell">
     <aside className={`rail ${menu?'open':''}`}><div className="rail-brand"><BrandMark brand={brand}/><div><strong>{brand.name}</strong><small>REAL ESTATE CRM</small></div><button onClick={()=>setMenu(false)}>×</button></div><SidebarNav items={visibleNav} route={route} metrics={{...metrics, propertyNotifications:propertyQueue.length}} openNav={openNav} setOpenNav={setOpenNav} openSubNav={openSubNav} setOpenSubNav={setOpenSubNav} navigate={navigate}/><div className="rail-user"><span>{initials(accountName(user))}</span><div><strong>{accountName(user)}</strong><small>{roleName(user.role)}</small></div><button onClick={logout} title="Sign out">↪</button></div></aside>
     <main className="workspace"><header className="topbar"><button className="menu-toggle" onClick={()=>setMenu(true)}>☰</button><div className="page-context"><small>WORKSPACE</small><strong>{active?.title||pageTitle(route)}</strong></div><div className="top-search"><span>⌕</span><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search this view"/></div><div className="notification-center"><button className={`icon-button notification-button ${unreadNotifications?'pending-glow':''}`} aria-label="Customer and enquiry notifications" onClick={()=>setNotificationOpen(current=>!current)}>♢{unreadNotifications>0&&<b>{unreadNotifications}</b>}</button>{notificationOpen&&<div className="notification-panel"><div className="notification-panel-head"><strong>Notifications</strong><span>{unreadMessages>0&&<button onClick={readAllNotifications}>Mark messages read</button>}<button className="notification-close" aria-label="Close notifications" onClick={()=>setNotificationOpen(false)}>×</button></span></div>{notifications.length?notifications.map(item=><article className={`${item.read_at?'':'unread'} ${item.persistent?'persistent':''}`.trim()} key={item.id}><button className="notification-content" onClick={()=>openNotification(item)}><span className="notification-title">{item.title}{item.persistent&&<b>{item.count}</b>}</span><p>{item.message}</p><small>{item.persistent?'Open pending list':formatDateTime(item.created_at)}</small></button>{!item.persistent&&<button className="notification-dismiss" aria-label={`Dismiss ${item.title}`} title="Dismiss notification" onClick={()=>dismissNotification(item.id)}>×</button>}</article>):<p className="notification-empty">No customer or enquiry notifications.</p>}</div>}</div>{canAddCustomer&&<button className="quick-add" onClick={()=>setModal({module:quickCustomerModule})}>＋ Add customer</button>}</header><section className="workspace-body">{loading?<Loading/>:<>{route==='property_notifications_sent'&&access.customer_records!=='none'&&<DataModule module={PROPERTY_NOTIFICATION_QUEUE} rows={propertyQueue} properties={store.properties||[]} search={search} user={user} notify={notify} refresh={refresh}/>}<Content route={route} store={store} metrics={metrics} search={search} user={user} access={access} permissions={permissions} updatePermissions={updatePermissions} brand={brand} setBrand={setBrand} open={(module,record)=>setModal({module,record})} history={setHistoryLead} remove={remove} removeMany={removeMany} importRows={importRows} notify={notify} refresh={refresh} go={setRoute}/></> }</section><footer>© 2026 {brand.name}. White-label CRM platform.</footer></main>
@@ -421,6 +441,12 @@ function MasterCard({title,icon,data}){return <article className="master-card"><
 function Security({users,current,editable=false,permissions,updatePermissions,open,remove}) {
   const isSuperAdmin = current.role === 'super_admin';
   const [selectedRole, setSelectedRole] = useState(null);
+  const [teamSearch, setTeamSearch] = useState('');
+  const [teamRole, setTeamRole] = useState('');
+  const searchText = teamSearch.trim().toLowerCase();
+  const filteredUsers = users.filter(member => (!teamRole || member.role === teamRole) &&
+    [member.name,member.email,roleName(member.role),member.manager_name,member.team_leader]
+      .some(value => String(value || '').toLowerCase().includes(searchText)));
   const rows = [
     ['CRM Operations menus','crm_records'], ['Customer enquiries','customer_records'],
     ['Property details','property_records'], ['Team accounts','security'],
@@ -429,10 +455,22 @@ function Security({users,current,editable=false,permissions,updatePermissions,op
   const canManage = member => editable && (isSuperAdmin || member.role !== 'super_admin');
   const canAssignTeam = member => ['super_admin','admin'].includes(current.role) && member.role === 'user';
   function editStaff(member) {
+    const config = staffAssignmentConfig(users,member);
     open({
       ...USER_MODULE,
+      ...config,
       editTitle: `Edit ${roleName(member.role)}`,
-      fieldOptions: {role:isSuperAdmin ? FIELD_OPTIONS.role : STAFF_ROLES}
+      fields: [...USER_MODULE.fields,...STAFF_ASSIGNMENT_FIELDS],
+      fieldOptions: {...config.fieldOptions,role:isSuperAdmin ? FIELD_OPTIONS.role : STAFF_ROLES}
+    }, member);
+  }
+  function assignTeam(member) {
+    open({
+      resource:'telecallers',
+      editTitle:'Assign Telecaller team',
+      fields:STAFF_ASSIGNMENT_FIELDS,
+      staffRole:'user',
+      ...staffAssignmentConfig(users,member)
     }, member);
   }
   function confirmRole(event) {
@@ -467,12 +505,24 @@ function Security({users,current,editable=false,permissions,updatePermissions,op
     </div>}
     {isSuperAdmin && <PermissionEditor permissions={permissions} onSave={updatePermissions}/>}
     <div className="security-grid">
+      <div className="security-card permission-matrix-card">
+        <h3>Permission matrix</h3>
+        <table><thead><tr><th>Capability</th><th>Super Admin</th>{STAFF_ROLES.map(role => <th key={role}>{roleName(role)}</th>)}</tr></thead>
+          <tbody>{rows.map(([label,key]) => <tr key={key}><td>{label}</td><td>Full</td>{STAFF_ROLES.map(role => <td key={role}>{roleName(permissions[role]?.[key] || 'none')}</td>)}</tr>)}</tbody>
+        </table>
+        <p className="session-note">Signed in as <b>{current.email}</b></p>
+      </div>
       <div className="security-card">
         <div className="card-title">
           <div><h3>Team access</h3><p>{users.length} active CRM accounts</p></div>
           <Badge value={editable?'Full control':'View only'}/>
         </div>
-        {users.map(member => <div className="team-row" key={member.id}>
+        <div className="team-search">
+          <label>Search team<input type="search" placeholder="Name, email, role or assigned team" value={teamSearch} onChange={event => setTeamSearch(event.target.value)}/></label>
+          <label>Role<select value={teamRole} onChange={event=>setTeamRole(event.target.value)}><option value="">All roles</option>{['super_admin',...STAFF_ROLES].map(role=><option key={role} value={role}>{roleName(role)}</option>)}</select></label>
+        </div>
+        {filteredUsers.length === 0 && <p className="read-only">No matching team members.</p>}
+        {filteredUsers.map(member => <div className="team-row" key={member.id}>
           <span>{initials(accountName(member))}</span>
           <div>
             <strong>{member.name}</strong><small>{member.email}</small>
@@ -481,20 +531,13 @@ function Security({users,current,editable=false,permissions,updatePermissions,op
           </div>
           <Badge value={roleName(member.role)}/>
           {(canManage(member) || canAssignTeam(member)) && <div className="actions">
-            {canAssignTeam(member) && <button onClick={() => open(TEAM_MODULE,member)}>Assign team</button>}
+            {canAssignTeam(member) && <button onClick={() => assignTeam(member)}>Assign team</button>}
             {canManage(member) && <>
               <button aria-label={`Edit ${member.name}`} onClick={() => editStaff(member)}>Edit</button>
               {String(member.id)!==String(current.id) && <button className="danger" aria-label={`Delete ${member.name}`} onClick={() => remove('users',member.id)}>Delete</button>}
             </>}
           </div>}
         </div>)}
-      </div>
-      <div className="security-card">
-        <h3>Permission matrix</h3>
-        <table><thead><tr><th>Capability</th><th>Super Admin</th>{STAFF_ROLES.map(role => <th key={role}>{roleName(role)}</th>)}</tr></thead>
-          <tbody>{rows.map(([label,key]) => <tr key={key}><td>{label}</td><td>Full</td>{STAFF_ROLES.map(role => <td key={role}>{roleName(permissions[role]?.[key] || 'none')}</td>)}</tr>)}</tbody>
-        </table>
-        <p className="session-note">Signed in as <b>{current.email}</b></p>
       </div>
     </div>
   </>;
@@ -527,10 +570,12 @@ function RecordModal({module,record,onClose,onSave}){
   const isPropertyForm=module.resource==='properties';
   const isApartment=values.listing_type==='Apartment';
   const isAreaProperty=isPropertyForm&&Boolean(values.listing_type)&&!isApartment;
-  const visibleFields=module.fields.filter(([key])=>(key!=='budget'||values.enquiry_type==='Future Buy')&&(key!=='manual_property_details'||!initial.project_name)&&(!['site_visit_date','site_visit_time'].includes(key)||siteVisitSelected)&&(key!=='available_units'||!isPropertyForm||isApartment)&&(key!=='area_dimensions'||isAreaProperty));
+  const staffRole = values.role || module.staffRole;
+  const visibleFields=module.fields.filter(([key])=>(!module.staffAssignment||key!=='manager_id'||['team_leader','user'].includes(staffRole))&&(!module.staffAssignment||key!=='team_leader_id'||staffRole==='user')&&(key!=='budget'||values.enquiry_type==='Future Buy')&&(key!=='manual_property_details'||!initial.project_name)&&(!['site_visit_date','site_visit_time'].includes(key)||siteVisitSelected)&&(key!=='available_units'||!isPropertyForm||isApartment)&&(key!=='area_dimensions'||isAreaProperty));
   function parseDimensions(value){const match=String(value||'').trim().match(/^(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)$/i);return match?{length:Number(match[1]),breadth:Number(match[2]),area:Number(match[1])*Number(match[2])}:null}
   const calculatedDimensions=parseDimensions(values.area_dimensions);
   function optionsFor(key) {
+    if (module.staffAssignment && key === 'team_leader_id') return leadersForManager(module.staffUsers,values.manager_id);
     const options = module.fieldOptions?.[key] || FIELD_OPTIONS[key];
     const saved = initial[key];
     if (['owner_id','manager_name','team_leader'].includes(key) && saved && options && !options.some(option => String(optionValue(option)) === String(saved))) {
@@ -543,11 +588,11 @@ function RecordModal({module,record,onClose,onSave}){
   function selectedValues(key){const value=values[key];if(Array.isArray(value))return value;return String(value||'').split('|').map(item=>item.trim()).filter(Boolean)}
   function addSelectedValue(key){const raw=String(multiDraft[key]||'').trim();if(!raw)return;const option=(optionsFor(key)||[]).find(item=>optionValue(item).toLowerCase()===raw.toLowerCase()||optionLabel(item).toLowerCase()===raw.toLowerCase());const value=option?optionValue(option):raw;setValues(current=>({...current,[key]:[...new Set([...selectedValues(key),value])]}));setMultiDraft(current=>({...current,[key]:''}))}
   function removeSelectedValue(key,value){setValues(current=>({...current,[key]:selectedValues(key).filter(item=>item!==value)}))}
-  function required(key){return(key==='budget'&&values.enquiry_type==='Future Buy')||(isPropertyForm&&isApartment&&key==='available_units')||(isAreaProperty&&key==='area_dimensions')||(['site_visit_date','site_visit_time'].includes(key)&&siteVisitSelected)||module.required?.includes(key)||(!record&&module.createRequired?.includes(key))||['name','title','customer_name','property_name','property_code','booking_code','builder_id','broker_id','company_name','district','place_type','status_id'].includes(key)}
+  function required(key){return(module.staffAssignment&&['manager_id','team_leader_id'].includes(key))||(key==='budget'&&values.enquiry_type==='Future Buy')||(isPropertyForm&&isApartment&&key==='available_units')||(isAreaProperty&&key==='area_dimensions')||(['site_visit_date','site_visit_time'].includes(key)&&siteVisitSelected)||module.required?.includes(key)||(!record&&module.createRequired?.includes(key))||['name','title','customer_name','property_name','property_code','booking_code','builder_id','broker_id','company_name','district','place_type','status_id'].includes(key)}
   function inputType(key){if(isDateKey(key))return'date';if(key.includes('time'))return'time';if(isMoney(key)||['percentage','property_count','available_units','area_length','area_breadth','area_sqft'].includes(key))return'number';if(key.includes('email'))return'email';if(key==='password')return'password';if(isUrlField(key)&&!['image_url','video_url'].includes(key))return'url';return'text'}
-  function changeValue(key,value){setValues(current=>{const next={...current,[key]:value};if (key === 'owner_id' && module.assignmentCallers) {const caller = module.assignmentCallers.find(item => String(item.id) === String(value));next.manager_name = caller?.manager_name || '';next.team_leader = caller?.team_leader || '';}if(key==='listing_type'){if(value==='Apartment')next.area_dimensions='';else next.available_units=''}return next});if(key==='area_dimensions'){setUploadError('');setAreaCalculationVisible(false)}}
+  function changeValue(key,value){setValues(current=>{const next={...current,[key]:value};if(module.staffAssignment&&key==='manager_id'&&value!==current.manager_id)next.team_leader_id='';if(module.staffAssignment&&key==='role'&&value!==current.role){next.manager_id='';next.team_leader_id='';}if (key === 'owner_id' && module.assignmentCallers) {const caller = module.assignmentCallers.find(item => String(item.id) === String(value));next.manager_name = caller?.manager_name || '';next.team_leader = caller?.team_leader || '';}if(key==='listing_type'){if(value==='Apartment')next.area_dimensions='';else next.available_units=''}return next});if(key==='area_dimensions'){setUploadError('');setAreaCalculationVisible(false)}}
   async function upload(key,file){if(!file)return;setUploadError('');setUploading(current=>({...current,[key]:true}));try{const url=await uploadMediaFile(file);setValues(current=>({...current,[key]:url}))}catch(error){setUploadError(error.message)}finally{setUploading(current=>({...current,[key]:false}))}}
-  function submit(event){event.preventDefault();const numeric=['price','amount','budget','percentage','property_count','available_units'];const invalidDate=Object.entries(values).find(([key,value])=>isDateKey(key)&&value&&!toIsoDate(value));if(invalidDate){setUploadError(`${module.fields.find(([key])=>key===invalidDate[0])?.[1]||'Date'} must be a valid date.`);return}const payload={...(module.defaults||{}),...Object.fromEntries(Object.entries(values).map(([key,value])=>[key,isDateKey(key)&&value?toIsoDate(value):numeric.includes(key)&&value!==''?Number(value):value]))};if(isPropertyForm){delete payload.area_dimensions;payload.project_type=payload.listing_type;if(payload.listing_type==='Apartment'){payload.area_length=null;payload.area_breadth=null;payload.area_sqft=null}else{const dimensions=parseDimensions(values.area_dimensions);if(!dimensions){setUploadError('Enter area size as length × breadth, for example 40 × 60.');return}payload.available_units=0;payload.area_length=dimensions.length;payload.area_breadth=dimensions.breadth;payload.area_sqft=dimensions.area}}const enquiryTypeChanged=!record||payload.enquiry_type!==initial.enquiry_type;if(enquiryTypeChanged)applyEnquiryRouting(payload);onSave(module.resource,record,payload)}
+  function submit(event){event.preventDefault();const numeric=['price','amount','budget','percentage','property_count','available_units'];const invalidDate=Object.entries(values).find(([key,value])=>isDateKey(key)&&value&&!toIsoDate(value));if(invalidDate){setUploadError(`${module.fields.find(([key])=>key===invalidDate[0])?.[1]||'Date'} must be a valid date.`);return}const payload={...(module.defaults||{}),...Object.fromEntries(Object.entries(values).map(([key,value])=>[key,isDateKey(key)&&value?toIsoDate(value):numeric.includes(key)&&value!==''?Number(value):value]))};if(module.staffAssignment){if(!['team_leader','user'].includes(staffRole)){delete payload.manager_id;delete payload.team_leader_id;}else if(staffRole==='team_leader'){delete payload.team_leader_id;}if(staffRole==='user'&&!leadersForManager(module.staffUsers,payload.manager_id).some(option=>option.value===String(payload.team_leader_id))){setUploadError('Select a Team Leader assigned to the selected Manager.');return;}}if(isPropertyForm){delete payload.area_dimensions;payload.project_type=payload.listing_type;if(payload.listing_type==='Apartment'){payload.area_length=null;payload.area_breadth=null;payload.area_sqft=null}else{const dimensions=parseDimensions(values.area_dimensions);if(!dimensions){setUploadError('Enter area size as length × breadth, for example 40 × 60.');return}payload.available_units=0;payload.area_length=dimensions.length;payload.area_breadth=dimensions.breadth;payload.area_sqft=dimensions.area}}const enquiryTypeChanged=!record||payload.enquiry_type!==initial.enquiry_type;if(enquiryTypeChanged)applyEnquiryRouting(payload);onSave(module.resource,record,payload)}
   return <div className="modal-backdrop" onMouseDown={event=>event.target===event.currentTarget&&onClose()}><div className="record-modal">
     <button className="close-modal" onClick={onClose}>×</button>
     <p className="kicker teal">{record?'UPDATE RECORD':'NEW RECORD'}</p>
@@ -555,7 +600,7 @@ function RecordModal({module,record,onClose,onSave}){
     <p>{module.formDescription || (module.resource==='properties'?'Paste a media link or upload a local property file.':'Complete the fields below.')}</p>
     <form onSubmit={submit}><div className="form-grid">{visibleFields.map(([key,label])=><label key={key} className={`${key==='image_url'||key==='video_url'?'media-upload-field ':''}${textareas.has(key)?'textarea-field ':''}${readOnlyFields.has(key)?'readonly-field':''}`}>
       {label}
-      {multiSelectFields.has(key)?<div className="multi-select"><div className="multi-select-input"><input list={`options-${key}`} value={multiDraft[key]||''} onChange={event=>setMultiDraft({...multiDraft,[key]:event.target.value})} onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();addSelectedValue(key)}}} required={required(key)&&selectedValues(key).length===0} readOnly={readOnlyFields.has(key)} placeholder={`Search ${label.toLowerCase()} or full address`}/>{!readOnlyFields.has(key)&&<button type="button" onClick={()=>addSelectedValue(key)}>Add</button>}</div><datalist id={`options-${key}`}>{(optionsFor(key)||[]).map(option=><option key={optionValue(option)} value={optionValue(option)}>{optionLabel(option)}</option>)}</datalist><div className="selected-chips">{selectedValues(key).map(value=><span key={value}>{value}{!readOnlyFields.has(key)&&<button type="button" aria-label={`Remove ${value}`} onClick={()=>removeSelectedValue(key,value)}>×</button>}</span>)}</div></div>:optionsFor(key)&&searchableFields.has(key)?<><input list={`options-${key}`} value={values[key]} onChange={event=>changeValue(key,event.target.value)} required={required(key)} readOnly={readOnlyFields.has(key)} placeholder={`Search ${label.toLowerCase()}`}/><datalist id={`options-${key}`}>{optionsFor(key).map(option=><option key={optionValue(option)} value={optionValue(option)}>{optionLabel(option)}</option>)}</datalist></>:optionsFor(key)?<select value={values[key]} onChange={event=>changeValue(key,event.target.value)} required={required(key)} disabled={readOnlyFields.has(key)}><option value="">Select</option>{optionsFor(key).map(option=><option key={optionValue(option)} value={optionValue(option)}>{optionLabel(option)}</option>)}</select>:textareas.has(key)?<textarea value={values[key]} onChange={event=>changeValue(key,event.target.value)} required={required(key)} readOnly={readOnlyFields.has(key)}/>:<>{isMoney(key)?<span className="currency-input"><span>₹</span><input type={inputType(key)} value={values[key]} placeholder={key==='budget'?'Enter buying budget':''} onChange={event=>changeValue(key,event.target.value)} required={required(key)} readOnly={readOnlyFields.has(key)}/></span>:<input type={inputType(key)} min={['available_units','area_length','area_breadth','area_sqft'].includes(key)?'0':undefined} value={values[key]} placeholder={record&&key==='password'?'Leave blank to keep current password':key==='image_url'||key==='video_url'?'Paste a link or upload below':key==='area_sqft'?'Calculated automatically':''} onChange={event=>changeValue(key,event.target.value)} onBlur={()=>key==='area_dimensions'&&setAreaCalculationVisible(true)} required={required(key)} readOnly={readOnlyFields.has(key)}/>} {key==='area_dimensions'&&areaCalculationVisible&&calculatedDimensions&&<small className="area-calculation">Calculated area: {new Intl.NumberFormat('en-IN').format(calculatedDimensions.area)} sq ft</small>} {(key==='image_url'||key==='video_url')&&<span className="upload-choice"><span>{uploading[key]?'Uploading…':'or upload file'}</span><input type="file" accept={key==='image_url'?'image/*':'video/*'} disabled={uploading[key]} onChange={event=>upload(key,event.target.files?.[0])}/>{values[key]&&<small>Media ready</small>}</span>}</>}
+      {multiSelectFields.has(key)?<div className="multi-select"><div className="multi-select-input"><input list={`options-${key}`} value={multiDraft[key]||''} onChange={event=>setMultiDraft({...multiDraft,[key]:event.target.value})} onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();addSelectedValue(key)}}} required={required(key)&&selectedValues(key).length===0} readOnly={readOnlyFields.has(key)} placeholder={`Search ${label.toLowerCase()} or full address`}/>{!readOnlyFields.has(key)&&<button type="button" onClick={()=>addSelectedValue(key)}>Add</button>}</div><datalist id={`options-${key}`}>{(optionsFor(key)||[]).map(option=><option key={optionValue(option)} value={optionValue(option)}>{optionLabel(option)}</option>)}</datalist><div className="selected-chips">{selectedValues(key).map(value=><span key={value}>{value}{!readOnlyFields.has(key)&&<button type="button" aria-label={`Remove ${value}`} onClick={()=>removeSelectedValue(key,value)}>×</button>}</span>)}</div></div>:optionsFor(key)&&searchableFields.has(key)?<><input list={`options-${key}`} value={values[key]} onChange={event=>changeValue(key,event.target.value)} required={required(key)} readOnly={readOnlyFields.has(key)} placeholder={`Search ${label.toLowerCase()}`}/><datalist id={`options-${key}`}>{optionsFor(key).map(option=><option key={optionValue(option)} value={optionValue(option)}>{optionLabel(option)}</option>)}</datalist></>:optionsFor(key)?<select value={values[key]} onChange={event=>changeValue(key,event.target.value)} required={required(key)} disabled={readOnlyFields.has(key)||(module.staffAssignment&&key==='team_leader_id'&&!values.manager_id)}><option value="">{module.staffAssignment&&key==='team_leader_id'?(values.manager_id?(optionsFor(key).length?'Select':'No Team Leaders for this Manager'):'Select Manager first'):'Select'}</option>{optionsFor(key).map(option=><option key={optionValue(option)} value={optionValue(option)}>{optionLabel(option)}</option>)}</select>:textareas.has(key)?<textarea value={values[key]} onChange={event=>changeValue(key,event.target.value)} required={required(key)} readOnly={readOnlyFields.has(key)}/>:<>{isMoney(key)?<span className="currency-input"><span>₹</span><input type={inputType(key)} value={values[key]} placeholder={key==='budget'?'Enter buying budget':''} onChange={event=>changeValue(key,event.target.value)} required={required(key)} readOnly={readOnlyFields.has(key)}/></span>:<input type={inputType(key)} min={['available_units','area_length','area_breadth','area_sqft'].includes(key)?'0':undefined} value={values[key]} placeholder={record&&key==='password'?'Leave blank to keep current password':key==='image_url'||key==='video_url'?'Paste a link or upload below':key==='area_sqft'?'Calculated automatically':''} onChange={event=>changeValue(key,event.target.value)} onBlur={()=>key==='area_dimensions'&&setAreaCalculationVisible(true)} required={required(key)} readOnly={readOnlyFields.has(key)}/>} {key==='area_dimensions'&&areaCalculationVisible&&calculatedDimensions&&<small className="area-calculation">Calculated area: {new Intl.NumberFormat('en-IN').format(calculatedDimensions.area)} sq ft</small>} {(key==='image_url'||key==='video_url')&&<span className="upload-choice"><span>{uploading[key]?'Uploading…':'or upload file'}</span><input type="file" accept={key==='image_url'?'image/*':'video/*'} disabled={uploading[key]} onChange={event=>upload(key,event.target.files?.[0])}/>{values[key]&&<small>Media ready</small>}</span>}</>}
     </label>)}</div>{uploadError&&<p className="form-error">{uploadError}</p>}<div className="modal-actions"><button type="button" className="secondary-action" onClick={onClose}>Cancel</button><button className="primary-action" disabled={Object.values(uploading).some(Boolean)}>{record?'Save changes':module.submitLabel||'Create record'}</button></div></form>
   </div></div>
 }
