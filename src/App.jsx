@@ -554,6 +554,7 @@ function RecordModal({module,record,onClose,onSave}){
   const initial={...(module.defaults||{}),...(record||{})};
   const fieldValue=(key,value)=>{
     if(key==='area_dimensions')return Number(initial.area_length)>0&&Number(initial.area_breadth)>0?`${initial.area_length} × ${initial.area_breadth}`:'';
+    if(module.multiSelectFields?.includes(key))return Array.isArray(value)?value:String(value||'').split('|').map(item=>item.trim()).filter(Boolean);
     if(value===null||value===undefined)return'';
     if(isDateKey(key))return toIsoDate(value);
     if(key.includes('time'))return String(value).slice(0,5);

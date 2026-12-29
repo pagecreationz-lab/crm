@@ -442,7 +442,7 @@ app.post('/api/:resource/import', requireAuth, requireResourceCapability(true), 
   const payloads=rows.map(row=>pick(row,config.fields)).filter(row=>Object.keys(row).length);
   if(request.params.resource==='leads') {
     for (const payload of payloads) {
-      applyEnquiryTypeRouting(normalizeLeadLocations(payload));
+      applyEnquiryTypeRouting(normalizeLeadFields(payload));
       await applyCustomerAssignment(request.user, payload);
     }
   }
@@ -458,7 +458,7 @@ app.post('/api/:resource', requireAuth, requireResourceCapability(true), async (
   const config = resources[request.params.resource];
   if (!config) return response.status(404).json({ error: 'Unknown resource' });
   const payload = pick(request.body, config.fields);
-  if(request.params.resource==='leads')applyEnquiryTypeRouting(normalizeLeadLocations(payload));
+  if(request.params.resource==='leads')applyEnquiryTypeRouting(normalizeLeadFields(payload));
   if(request.params.resource==='leads'&&!normalizeMobile(payload.phone))return response.status(400).json({error:'Primary mobile number is required'});
   if(request.params.resource==='followups'&&!normalizeMobile(payload.phone))return response.status(400).json({error:'Mobile number is required for every follow-up'});
   if(request.params.resource==='followups')payload.dnd=payload.followup_status==='DND';
@@ -481,12 +481,14 @@ app.patch('/api/:resource/:id', requireAuth, requireResourceCapability(true), as
   const config = resources[request.params.resource];
   if (!config) return response.status(404).json({ error: 'Unknown resource' });
   const payload = pick(request.body, config.fields);
-  if (request.params.resource === 'leads') await applyCustomerAssignment(request.user, payload, true);
+  if (request.params.resource === 'leads') {
+    normalizeLeadFields(payload);
+    await applyCustomerAssignment(request.user, payload, true);
+  }
   let currentLead=null;
   if(request.params.resource==='leads'&&usePostgres){
     const current=await pool.query('select r.*,u.name as owner_name from leads r left join users u on u.id=r.owner_id where r.id=$1 and r.organization_id=$2',[request.params.id,request.user.organizationId]);
     currentLead=current.rows[0];
-    normalizeLeadLocations(payload);
     if(currentLead){
       const routed={enquiry_type:Object.hasOwn(payload,'enquiry_type')?payload.enquiry_type:currentLead.enquiry_type};
       applyEnquiryTypeRouting(routed);
@@ -599,11 +601,14 @@ function applyEnquiryTypeRouting(payload){
   else if(['Enquiry only','Future Buy'].includes(payload.enquiry_type)){payload.status='Interested';payload.interest_status='Interested'}
   return payload;
 }
-function normalizeLeadLocations(payload){
-  if(!Object.hasOwn(payload,'preferred_locations'))return payload;
-  const values=Array.isArray(payload.preferred_locations)?payload.preferred_locations:String(payload.preferred_locations||'').split('|');
-  payload.preferred_locations=[...new Set(values.map(value=>String(value||'').trim()).filter(Boolean))];
-  payload.location=payload.preferred_locations[0]||null;
+function normalizeLeadFields(payload){
+  for(const key of ['preferred_locations','amenities']){
+    if(!Object.hasOwn(payload,key))continue;
+    const value=payload[key];
+    const values=Array.isArray(value)?value:String(value||'').split('|');
+    payload[key]=[...new Set(values.map(item=>String(item||'').trim()).filter(Boolean))];
+  }
+  if(Object.hasOwn(payload,'preferred_locations'))payload.location=payload.preferred_locations[0]||null;
   return payload;
 }
 function normalizeMobile(value){return String(value||'').replace(/\D/g,'')}
