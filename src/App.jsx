@@ -86,7 +86,6 @@ const NAV=[
  {id:'security',label:'Security Settings',icon:'♢'},
  {id:'audit_logs',label:'Audit and Logs',icon:'▤'}
 ];
-const RESOURCES=['leads','properties','inspections','visits','bookings','media','followups','campaigns','master_items','builders','brokers','nearby_locations','telecaller_statuses','notification_logs'];
 const USER_MODULE={resource:'users',title:'Team member',add:'Add Team Member',fields:[['name','Full name'],['email','Email address'],['password','Password'],['role','Role']],required:['name','email','role'],createRequired:['password']};
 const STAFF_ROLES = ['admin','manager','team_leader','user'];
 const STAFF_ASSIGNMENT_FIELDS = [['manager_id','Manager'],['team_leader_id','Team Leader']];
@@ -196,24 +195,28 @@ function CRM({user,onLogout}){
     lastAuditedRoute.current = route;
     if (route !== 'audit_logs' || user.role === 'super_admin') recordActivity('open_page', route);
   }, [route, user.role]);
-  useEffect(()=>{document.documentElement.style.setProperty('--brand',brand.color);document.documentElement.style.setProperty('--accent',brand.accent);document.title=`${brand.name} CRM`;localStorage.setItem('easehome_brand',JSON.stringify(brand))},[brand]);useEffect(()=>{refresh();const timer=setInterval(()=>api('/notifications').then(result=>setNotifications(result.data||[])).catch(()=>{}),30000);return()=>clearInterval(timer)},[]);
+  useEffect(()=>{document.documentElement.style.setProperty('--brand',brand.color);document.documentElement.style.setProperty('--accent',brand.accent);document.title=`${brand.name} CRM`;localStorage.setItem('easehome_brand',JSON.stringify(brand))},[brand]);useEffect(()=>{if(!initialRefreshStarted.current){initialRefreshStarted.current=true;refresh()}const timer=setInterval(()=>api('/notifications').then(result=>setNotifications(result.data||[])).catch(()=>{}),30000);return()=>clearInterval(timer)},[]);
+  const initialRefreshStarted=useRef(false);
+  const refreshSequence=useRef(0);
+  const workspaceLoaded=useRef(false);
   async function refresh(){
-    setLoading(true);
+    const sequence=++refreshSequence.current;
+    if(!workspaceLoaded.current)setLoading(true);
     try{
-      const[dashboard,permissionResult,notificationResult]=await Promise.all([api('/dashboard'),api('/permissions'),api('/notifications')]);
-      const nextPermissions=permissionResult.data||FALLBACK_ACCESS;setPermissions(nextPermissions);
-      const currentAccess=user.role==='super_admin'?FULL_ACCESS:{...FALLBACK_ACCESS[user.role],...(nextPermissions[user.role]||{})};
-      const next={};const allowedResources=RESOURCES.filter(resource=>user.role==='super_admin'||currentAccess[capabilityForResource(resource)]!=='none');
-      const results=await Promise.all(allowedResources.map(resource=>api(`/${resource}`)));allowedResources.forEach((resource,index)=>next[resource]=results[index].data);
-      if(currentAccess.customer_records!=='none'){
-        next.staffDirectory=await api('/telecallers');
-        next.telecallers=next.staffDirectory.data;
+      const result=await api('/workspace');
+      if(sequence!==refreshSequence.current)return;
+      setPermissions(result.permissions||FALLBACK_ACCESS);
+      const notificationResult=result.notifications||{};
+      setNotifications(notificationResult.data||[]);
+      if(user.role==='user'&&notificationResult.unread>0&&!assignmentNoticeShown.current){
+        assignmentNoticeShown.current=true;
+        notify(notificationResult.unread+' assigned customer notification'+(notificationResult.unread===1?'':'s'));
       }
-      if(currentAccess.security!=='none'){try{next.users=(await api('/users')).data}catch{next.users=[]}}
-      const assignedNotifications=notificationResult.data||[];setNotifications(assignedNotifications);
-      if(user.role==='user'&&notificationResult.unread>0&&!assignmentNoticeShown.current){assignmentNoticeShown.current=true;notify(`${notificationResult.unread} assigned customer notification${notificationResult.unread===1?'':'s'}`)}
-      setStore(next);setMetrics(dashboard.metrics||{});
-    }catch(e){notify(e.message)}finally{setLoading(false)}
+      setStore(result.store||{});
+      setMetrics(result.metrics||{});
+      workspaceLoaded.current=true;
+    }catch(e){if(sequence===refreshSequence.current)notify(e.message)}
+    finally{if(sequence===refreshSequence.current)setLoading(false)}
   }
   function notify(text){setToast(text);setTimeout(()=>setToast(''),2400)}async function logout(){await api('/auth/logout',{method:'POST'});onLogout()}async function save(resource,record,values){try{await api(record?`/${resource}/${record.id}`:`/${resource}`,{method:record?'PATCH':'POST',body:JSON.stringify(values)});setModal(null);await refresh();notify(record?'Record updated':'Record created')}catch(e){notify(e.message)}}async function importRows(module,rows){try{const prepared=rows.map(row=>({...module.defaults,...row}));const result=await api(`/${module.resource}/import`,{method:'POST',body:JSON.stringify({rows:prepared})});await refresh();notify(`${result.imported} records imported`);return true}catch(e){notify(e.message);return false}}async function remove(resource,id){if(!confirm('Delete this record permanently?'))return;try{await api(`/${resource}/${id}`,{method:'DELETE'});setStore(current=>({...current,[resource]:(current[resource]||[]).filter(row=>String(row.id)!==String(id))}));await refresh();notify('Record deleted')}catch(e){notify(e.message)}}async function removeMany(resource,ids){if(!ids.length||!confirm(`Delete ${ids.length} selected records permanently?`))return false;try{await Promise.all(ids.map(id=>api(`/${resource}/${id}`,{method:'DELETE'})));const removed=new Set(ids.map(String));setStore(current=>({...current,[resource]:(current[resource]||[]).filter(row=>!removed.has(String(row.id)))}));await refresh();notify(`${ids.length} records deleted`);return true}catch(e){notify(e.message);return false}}async function updatePermissions(next){try{const result=await api('/permissions',{method:'PATCH',body:JSON.stringify(next)});setPermissions(result.data);notify('Role access updated')}catch(e){notify(e.message)}}function navigate(next){setRoute(next);setSearch('');setMenu(false)}
   async function readNotification(id){try{await api(`/notifications/${id}/read`,{method:'PATCH'});setNotifications(current=>current.map(item=>item.id===id?{...item,read_at:new Date().toISOString()}:item))}catch(error){notify(error.message)}}

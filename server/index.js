@@ -106,19 +106,20 @@ app.get('/api/auth/me', requireAuth, async (request, response) => {
   response.json({ user: publicUser(result.rows[0]) });
 });
 
-app.get('/api/telecallers', requireAuth, requireCapability('customer_records'), async(request,response)=>{
+async function readStaffDirectory(actor) {
   const staff = usePostgres
-    ? (await pool.query('select id,name,email,role,manager_name,team_leader from users where organization_id=$1 and is_active=true order by name', [request.user.organizationId])).rows
+    ? (await pool.query('select id,name,email,role,manager_name,team_leader from users where organization_id=$1 and is_active=true order by name', [actor.organizationId])).rows
     : demoStore.users();
-  const selfOnly = request.user.role === 'user';
-  const data = staff.filter(person => person.role === 'user' && (!selfOnly || String(person.id) === String(request.user.sub)))
+  const selfOnly = actor.role === 'user';
+  const data = staff.filter(person => person.role === 'user' && (!selfOnly || String(person.id) === String(actor.sub)))
     .map(({ id, name, email, manager_name, team_leader }) => ({ id, name, email, manager_name, team_leader }));
-  response.json({
+  return {
     data,
     managers: selfOnly ? [] : staff.filter(person => person.role === 'manager').map(person => person.name),
     teamLeaders: selfOnly ? [] : staff.filter(person => person.role === 'team_leader').map(person => person.name)
-  });
-});
+  };
+}
+app.get('/api/telecallers', requireAuth, requireCapability('customer_records'), async(request,response)=>response.json(await readStaffDirectory(request.user)));
 
 app.patch('/api/telecallers/:id', requireAuth, requireRole('super_admin','admin'), async (request, response) => {
   const assignment = await resolveNewStaffAssignment(request.user.organizationId, 'user', request.body, true);
@@ -136,15 +137,15 @@ app.patch('/api/telecallers/:id', requireAuth, requireRole('super_admin','admin'
   response.json({ data: result.rows[0] });
 });
 
-app.get('/api/notifications', requireAuth, async(request,response)=>{
-  if(!usePostgres){const metrics=demoStore.dashboard().metrics;const now=new Date().toISOString();const data=[['today-followups','Today follow-ups',metrics.todayFollowups,'followups_today'],['pending-followups','Pending follow-ups on other dates',metrics.pendingFollowups,'pending_followups'],['partner-followups','Builder/Broker follow-ups',metrics.partnerFollowups,'partner_followups']].filter(([, ,count])=>count>0).map(([id,title,count,route])=>({id,type:'pending_work',title,count,route,persistent:true,read_at:null,created_at:now,message:`${count} ${count===1?'record requires':'records require'} attention. This item stays until the work is completed.`}));return response.json({data,unread:data.reduce((sum,item)=>sum+item.count,0)});}
-  const assignedScope=request.user.role==='user'?' and owner_id=$2':'';
-  const assignedValues=request.user.role==='user'?[request.user.organizationId,request.user.sub]:[request.user.organizationId];
+async function readNotifications(actor) {
+  if(!usePostgres){const metrics=demoStore.dashboard().metrics;const now=new Date().toISOString();const data=[['today-followups','Today follow-ups',metrics.todayFollowups,'followups_today'],['pending-followups','Pending follow-ups on other dates',metrics.pendingFollowups,'pending_followups'],['partner-followups','Builder/Broker follow-ups',metrics.partnerFollowups,'partner_followups']].filter(([, ,count])=>count>0).map(([id,title,count,route])=>({id,type:'pending_work',title,count,route,persistent:true,read_at:null,created_at:now,message:`${count} ${count===1?'record requires':'records require'} attention. This item stays until the work is completed.`}));return {data,unread:data.reduce((sum,item)=>sum+item.count,0)};}
+  const assignedScope=actor.role==='user'?' and owner_id=$2':'';
+  const assignedValues=actor.role==='user'?[actor.organizationId,actor.sub]:[actor.organizationId];
   const [result,todayFollowups,pendingFollowups,partnerFollowups,interested,siteVisits,noShows,bookings]=await Promise.all([
-    pool.query(`select n.*,l.name as customer_name,l.phone from crm_notifications n left join leads l on l.id=n.lead_id where n.organization_id=$1 and n.user_id=$2 order by n.created_at desc limit 50`,[request.user.organizationId,request.user.sub]),
+    pool.query(`select n.*,l.name as customer_name,l.phone from crm_notifications n left join leads l on l.id=n.lead_id where n.organization_id=$1 and n.user_id=$2 order by n.created_at desc limit 50`,[actor.organizationId,actor.sub]),
     pool.query(`select count(*)::int as count from followups where organization_id=$1 and followup_date=current_date and coalesce(followup_status,status,'Pending') not in ('Completed','Cancelled')${assignedScope}`,assignedValues),
     pool.query(`select count(*)::int as count from followups where organization_id=$1 and followup_date is not null and followup_date<>current_date and coalesce(followup_status,status,'Pending') not in ('Completed','Cancelled')${assignedScope}`,assignedValues),
-    pool.query(`select ((select count(*) from builders where organization_id=$1 and followup_date is not null)+(select count(*) from brokers where organization_id=$1 and followup_date is not null))::int as count`,[request.user.organizationId]),
+    pool.query(`select ((select count(*) from builders where organization_id=$1 and followup_date is not null)+(select count(*) from brokers where organization_id=$1 and followup_date is not null))::int as count`,[actor.organizationId]),
     pool.query(`select count(*)::int as count from leads where organization_id=$1 and (status='Interested' or (interest_status='Interested' and coalesce(status,'') not in ('Not Interested','Site Visit','Scheduled','Customer Not Come','No Show','Site Visit Done','Completed')))${assignedScope}`,assignedValues),
     pool.query(`select count(*)::int as count from leads where organization_id=$1 and status in ('Site Visit','Scheduled')${assignedScope}`,assignedValues),
     pool.query(`select count(*)::int as count from leads where organization_id=$1 and status in ('Customer Not Come','No Show')${assignedScope}`,assignedValues),
@@ -161,8 +162,9 @@ app.get('/api/notifications', requireAuth, async(request,response)=>{
     {id:'pending-bookings',type:'pending_work',title:'Bookings awaiting registration',count:bookings.rows[0].count,route:'bookings'}
   ].filter(item=>item.count>0).map(item=>({...item,persistent:true,read_at:null,created_at:now,message:`${item.count} ${item.count===1?'record requires':'records require'} attention. This item stays until the work is completed.`}));
   const unread=result.rows.filter(item=>!item.read_at).length+pending.reduce((total,item)=>total+item.count,0);
-  response.json({data:[...pending,...result.rows],unread,pending:pending.reduce((total,item)=>total+item.count,0)});
-});
+  return {data:[...pending,...result.rows],unread,pending:pending.reduce((total,item)=>total+item.count,0)};
+}
+app.get('/api/notifications', requireAuth, async(request,response)=>response.json(await readNotifications(request.user)));
 
 app.patch('/api/notifications/:id/read', requireAuth, async(request,response)=>{
   if(!usePostgres)return response.json({ok:true});
@@ -183,13 +185,8 @@ app.delete('/api/notifications/:id', requireAuth, async(request,response)=>{
   response.json({ok:true});
 });
 
-app.get('/api/dashboard', requireAuth, async (request, response) => {
-  if (!usePostgres) return response.json(demoStore.dashboard());
-  const organizationId = request.user.organizationId;
-  // Keep enquiry follow-up dates and the follow-up work queue in sync before
-  // calculating counters. This prevents the dashboard and sidebar from
-  // briefly showing zero while the Today Follow-ups table already has data.
-  await syncLeadDatedFollowups(organizationId);
+async function readDashboard(organizationId) {
+  if (!usePostgres) return demoStore.dashboard();
   const [leads, pipeline, won, tasks, recentDeals, realEstate] = await Promise.all([
     pool.query('select count(*)::int as count from leads where organization_id=$1',[organizationId]),
     pool.query(`select coalesce(sum(value),0)::numeric as total from deals where organization_id=$1 and stage not in ('Closed Won','Closed Lost')`,[organizationId]),
@@ -208,7 +205,11 @@ app.get('/api/dashboard', requireAuth, async (request, response) => {
       (select count(*)::int from followups where organization_id=$1 and followup_date is not null and followup_date<>current_date and coalesce(followup_status,status,'Pending') not in ('Completed','Cancelled')) as "pendingFollowups",
       ((select count(*) from builders where organization_id=$1 and followup_date is not null)+(select count(*) from brokers where organization_id=$1 and followup_date is not null))::int as "partnerFollowups"`,[organizationId])
   ]);
-  response.json({ metrics:{ leads:leads.rows[0].count,pipeline:Number(pipeline.rows[0].total),won:Number(won.rows[0].total),openTasks:tasks.rows[0].count,...realEstate.rows[0] }, recentDeals:recentDeals.rows });
+  return { metrics:{ leads:leads.rows[0].count,pipeline:Number(pipeline.rows[0].total),won:Number(won.rows[0].total),openTasks:tasks.rows[0].count,...realEstate.rows[0] }, recentDeals:recentDeals.rows };
+}
+app.get('/api/dashboard', requireAuth, async(request,response)=>{
+  if(usePostgres) await syncLeadDatedFollowups(request.user.organizationId);
+  response.json(await readDashboard(request.user.organizationId));
 });
 
 const resources = {
@@ -231,6 +232,31 @@ const resources = {
   telecaller_statuses: { table:'telecaller_statuses', fields:['status_id','name','status'], select:'r.*', joins:'' },
   notification_logs: { table:'notification_logs', fields:['customer_name','phone','channel','property_type','project_name','project_type','project_location','sent_at','status'], select:'r.*', joins:'' }
 };
+
+const workspaceResources=['leads','properties','inspections','visits','bookings','media','followups','campaigns','master_items','builders','brokers','nearby_locations','telecaller_statuses','notification_logs'];
+
+app.get('/api/workspace', requireAuth, async(request,response)=>{
+  const actor=request.user;
+  const organizationId=actor.organizationId;
+  const permissions=await organizationPermissions(organizationId);
+  const canView=capability=>actor.role==='super_admin'||['view','edit'].includes(permissions[actor.role]?.[capability]);
+  const allowed=workspaceResources.filter(resource=>canView(resourceCapability(resource)));
+  if(usePostgres){
+    await syncLeadDatedFollowups(organizationId);
+    if(allowed.includes('followups')) await syncPropertyMatchFollowups(organizationId);
+  }
+  const [dashboard,notifications,entries,staffDirectory,users]=await Promise.all([
+    readDashboard(organizationId),
+    readNotifications(actor),
+    Promise.all(allowed.map(async resource=>[resource,await readResource(resource,organizationId)])),
+    canView('customer_records')?readStaffDirectory(actor):null,
+    canView('security')?readUsers(organizationId):null
+  ]);
+  const store=Object.fromEntries(entries);
+  if(staffDirectory){store.staffDirectory=staffDirectory;store.telecallers=staffDirectory.data;}
+  if(users) store.users=users;
+  response.json({store,metrics:dashboard.metrics,permissions,notifications});
+});
 
 app.get('/api/permissions', requireAuth, async(request,response)=>response.json({data:await organizationPermissions(request.user.organizationId)}));
 
@@ -313,11 +339,12 @@ app.get('/api/property-preview/:id', requireAuth, requireCapability('property_re
   response.set('Cache-Control','private, no-store');
   response.json({thumbnail:await propertyThumbnail(property.image_url)});
 });
-app.get('/api/users', requireAuth, requireCapability('security'), async (request,response) => {
-  if (!usePostgres) return response.json({data:demoStore.users()});
-  const result = await pool.query(`select id,name,email,role,manager_name,team_leader,is_active,created_at from users where organization_id=$1 order by name`,[request.user.organizationId]);
-  response.json({ data: result.rows });
-});
+async function readUsers(organizationId) {
+  if (!usePostgres) return demoStore.users();
+  const result = await pool.query(`select id,name,email,role,manager_name,team_leader,is_active,created_at from users where organization_id=$1 order by name`,[organizationId]);
+  return result.rows;
+}
+app.get('/api/users', requireAuth, requireCapability('security'), async(request,response)=>response.json({data:await readUsers(request.user.organizationId)}));
 
 app.post('/api/users', requireAuth, requireCapability('security',true), async (request,response) => {
   const {name,email,password,role} = request.body;
@@ -387,17 +414,24 @@ app.post('/api/leads/schedule-followups', requireAuth, requireCapability('custom
   response.status(201).json({scheduled:result.rowCount,skipped:leadIds.length-result.rowCount});
 });
 
-app.get('/api/:resource', requireAuth, requireResourceCapability(), async (request, response) => {
-  const config = resources[request.params.resource];
-  if (!config) return response.status(404).json({ error: 'Unknown resource' });
-  if (!usePostgres) return response.json({data:demoStore.list(request.params.resource,request.query.search)});
-  if(request.params.resource==='followups'){await syncLeadDatedFollowups(request.user.organizationId);await syncPropertyMatchFollowups(request.user.organizationId)}
-  const search = String(request.query.search || '').trim();
-  const values = [request.user.organizationId];
+async function readResource(resource, organizationId, query='') {
+  const config = resources[resource];
+  if(!usePostgres) return demoStore.list(resource,query);
+  const search=String(query||'').trim();
+  const values=[organizationId];
   let filter = 'r.organization_id=$1';
   if (search) { values.push(`%${search}%`); filter += ` and row_to_json(r)::text ilike $${values.length}`; }
   const result = await pool.query(`select ${config.select} from ${config.table} r ${config.joins} where ${filter} order by r.created_at asc,r.id asc limit 200`, values);
-  response.json({ data: result.rows });
+  return result.rows;
+}
+app.get('/api/:resource', requireAuth, requireResourceCapability(), async(request,response)=>{
+  const resource=request.params.resource;
+  if(!resources[resource]) return response.status(404).json({error:'Unknown resource'});
+  if(usePostgres && resource==='followups'){
+    await syncLeadDatedFollowups(request.user.organizationId);
+    await syncPropertyMatchFollowups(request.user.organizationId);
+  }
+  response.json({data:await readResource(resource,request.user.organizationId,request.query.search)});
 });
 
 app.post('/api/:resource/import', requireAuth, requireResourceCapability(true), async (request,response) => {
@@ -654,7 +688,23 @@ async function syncLeadFollowup(client,lead){
   return inserted.rows[0].id;
 }
 async function syncLeadDatedFollowups(organizationId){
-  const leads=await pool.query(`select * from leads where organization_id=$1 and followup_date is not null order by id asc`,[organizationId]);
+  // Only reconcile enquiries whose current follow-up is missing or out of sync.
+  const leads=await pool.query(`select l.* from leads l
+    left join lateral (select * from followups where organization_id=l.organization_id and lead_id=l.id
+      and match_reason is null and coalesce(followup_status,status,'Pending') not in ('Completed','Cancelled')
+      order by id desc limit 1) f on true
+    where l.organization_id=$1 and l.followup_date is not null and (
+      f.id is null or
+      row(f.owner_id,f.customer_name,f.property_name,f.property_type,f.price,f.added_by,f.manager_name,
+        f.team_leader,f.telecaller,f.phone,f.feedback,f.followup_date,f.executive_remarks,f.subject,f.priority,
+        f.status,f.followup_status,f.dnd)
+      is distinct from
+      row(l.owner_id,l.name,coalesce(nullif(l.project_name,''),nullif(l.manual_property_details,'')),
+        nullif(l.property_type,''),coalesce(l.price,0),nullif(l.added_by,''),nullif(l.manager_name,''),
+        nullif(l.team_leader,''),nullif(l.telecaller,''),l.phone,coalesce(nullif(l.remark,''),'Customer enquiry follow-up'),
+        l.followup_date,nullif(l.executive_remarks,''),'Customer enquiry follow-up','High','Pending',
+        case when l.status in ('No response','Details shared','DND') then l.status else 'Pending' end,
+        coalesce(l.status='DND',false))) order by l.id asc`,[organizationId]);
   for(const lead of leads.rows)await syncLeadFollowup(pool,lead);
 }
 async function syncPropertyMatchFollowups(organizationId){
@@ -671,7 +721,12 @@ async function syncPropertyMatchFollowups(organizationId){
     on conflict (organization_id,lead_id,property_id) where match_reason is not null do update set
       customer_name=excluded.customer_name,property_name=excluded.property_name,property_type=excluded.property_type,price=excluded.price,
       telecaller=excluded.telecaller,phone=excluded.phone,feedback=excluded.feedback,
-      followup_date=case when followups.status in ('Pending','No response','Details shared') then current_date else followups.followup_date end`,[organizationId]);
+      followup_date=case when followups.status in ('Pending','No response','Details shared') then current_date else followups.followup_date end
+    where row(followups.customer_name,followups.property_name,followups.property_type,followups.price,
+      followups.telecaller,followups.phone,followups.feedback,followups.followup_date)
+      is distinct from row(excluded.customer_name,excluded.property_name,excluded.property_type,excluded.price,
+      excluded.telecaller,excluded.phone,excluded.feedback,
+      case when followups.status in ('Pending','No response','Details shared') then current_date else followups.followup_date end)`,[organizationId]);
 }
 function publicUser(user) { return { id:user.id,name:user.name,email:user.email,role:user.role,organizationId:user.organization_id }; }
 async function protectSuperAdminAccount(request) {
