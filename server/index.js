@@ -34,7 +34,18 @@ app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 
 const DEFAULT_PERMISSIONS={admin:{crm_records:'edit',customer_records:'edit',property_records:'edit',security:'view',reports:'view',white_label:'edit'},manager:{crm_records:'edit',customer_records:'edit',property_records:'edit',security:'none',reports:'view',white_label:'none'},team_leader:{crm_records:'view',customer_records:'edit',property_records:'view',security:'none',reports:'view',white_label:'none'},user:{crm_records:'view',customer_records:'edit',property_records:'view',security:'none',reports:'view',white_label:'none'}};
-async function organizationPermissions(organizationId){if(!usePostgres)return {...DEFAULT_PERMISSIONS,...demoStore.permissions()};const result=await pool.query(`select role,permissions from role_permissions where organization_id=$1`,[organizationId]);const merged=structuredClone(DEFAULT_PERMISSIONS);for(const row of result.rows)merged[row.role]={...merged[row.role],...row.permissions};return merged}
+function isRestrictedTelecallerCapability(role,capability){return role==='user'&&['security','white_label'].includes(capability)}
+async function organizationPermissions(organizationId){
+  const merged=structuredClone(DEFAULT_PERMISSIONS);
+  const saved=usePostgres
+    ? (await pool.query(`select role,permissions from role_permissions where organization_id=$1`,[organizationId])).rows
+    : Object.entries(demoStore.permissions()).map(([role,permissions])=>({role,permissions}));
+  for(const row of saved)merged[row.role]={...merged[row.role],...row.permissions};
+  for(const capability of Object.keys(merged.user)){
+    if(isRestrictedTelecallerCapability('user',capability))merged.user[capability]='none';
+  }
+  return merged;
+}
 const TEAM_ROLES = ['admin', 'manager', 'team_leader', 'user'];
 const ACCOUNT_ROLES = ['super_admin', ...TEAM_ROLES];
 
@@ -288,9 +299,9 @@ app.post('/api/activity', requireAuth, async (request, response) => {
 
 app.patch('/api/permissions', requireAuth, requireRole('super_admin'), async(request,response)=>{
   const allowedRoles=TEAM_ROLES;const allowedCapabilities=['crm_records','customer_records','property_records','security','reports','white_label'];const allowedLevels=['none','view','edit'];const updates={};
-  for(const role of allowedRoles){const candidate=request.body?.[role];if(!candidate)continue;updates[role]={};for(const capability of allowedCapabilities){if(allowedLevels.includes(candidate[capability]))updates[role][capability]=candidate[capability]}}
+  for(const role of allowedRoles){const candidate=request.body?.[role];if(!candidate)continue;updates[role]={};for(const capability of allowedCapabilities){if(allowedLevels.includes(candidate[capability]))updates[role][capability]=isRestrictedTelecallerCapability(role,capability)?'none':candidate[capability]}}
   if(!Object.keys(updates).length)return response.status(400).json({error:'No valid permission updates supplied'});
-  if(!usePostgres){demoStore.updatePermissions(updates);return response.json({data:demoStore.permissions()})}
+  if(!usePostgres){demoStore.updatePermissions(updates);return response.json({data:await organizationPermissions(request.user.organizationId)})}
   for(const[role,permissions]of Object.entries(updates))await pool.query(`insert into role_permissions (organization_id,role,permissions) values ($1,$2,$3::jsonb) on conflict (organization_id,role) do update set permissions=role_permissions.permissions || excluded.permissions,updated_at=now()`,[request.user.organizationId,role,JSON.stringify(permissions)]);
   await audit(request,'update','role_permissions',request.user.organizationId);
   response.json({data:await organizationPermissions(request.user.organizationId)});
