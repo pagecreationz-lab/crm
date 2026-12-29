@@ -324,9 +324,10 @@ app.post('/api/users', requireAuth, requireCapability('security',true), async (r
   const {name,email,password,role} = request.body;
   if(!name||!email||!password||!ACCOUNT_ROLES.includes(role))return response.status(400).json({error:'Name, email, password and a valid role are required'});
   if(role==='super_admin' && request.user.role!=='super_admin') throw httpError(403, 'Only Super Admin can grant that role');
-  if(!usePostgres)return response.status(201).json({data:demoStore.createUser({name,email,password,role})});
+  const assignment = await resolveNewStaffAssignment(request.user.organizationId, role, request.body);
+  if(!usePostgres)return response.status(201).json({data:demoStore.createUser({name,email,password,role,...assignment})});
   const passwordHash=await bcrypt.hash(password,12);
-  const result=await pool.query(`insert into users (organization_id,name,email,password_hash,role,is_active) values ($1,$2,$3,$4,$5,true) returning id,organization_id,name,email,role,is_active,created_at`,[request.user.organizationId,name,email.toLowerCase(),passwordHash,role]);
+  const result=await pool.query(`insert into users (organization_id,name,email,password_hash,role,is_active,manager_name,team_leader) values ($1,$2,$3,$4,$5,true,$6,$7) returning id,organization_id,name,email,role,is_active,created_at,manager_name,team_leader`,[request.user.organizationId,name,email.toLowerCase(),passwordHash,role,assignment.manager_name,assignment.team_leader]);
   await audit(request,'create','users',result.rows[0].id);
   response.status(201).json({data:result.rows[0]});
 });
@@ -569,6 +570,22 @@ function normalizeLeadLocations(payload){
 function normalizeMobile(value){return String(value||'').replace(/\D/g,'')}
 function duplicateLeadMessage(lead){return `Mobile number already exists for ${lead.name}. Assigned Telecaller: ${lead.telecaller||lead.owner_name||'Unassigned'}`}
 function httpError(status,message){const error=new Error(message);error.status=status;return error}
+async function resolveNewStaffAssignment(organizationId, role, payload) {
+  const assignment = {manager_name:null,team_leader:null};
+  const needed = role === 'team_leader' ? [['manager_id','manager','manager_name','Manager']]
+    : role === 'user' ? [['manager_id','manager','manager_name','Manager'],['team_leader_id','team_leader','team_leader','Team Leader']] : [];
+  for (const [key,expectedRole,field,label] of needed) {
+    const id = String(payload[key] ?? '');
+    if (!/^\d{1,18}$/.test(id)) throw httpError(400, `Select an existing ${label}`);
+    const member = usePostgres
+      ? (await pool.query('select name from users where id=$1 and organization_id=$2 and role=$3 and is_active=true',[id,organizationId,expectedRole])).rows[0]
+      : demoStore.users().find(person => String(person.id)===id && person.role===expectedRole && person.is_active!==false);
+    if (!member) throw httpError(400, `Selected ${label} is no longer available`);
+    assignment[field] = member.name;
+  }
+  return assignment;
+}
+
 async function applyCustomerAssignment(actor, payload, editing = false) {
   const admin = ['super_admin', 'admin'].includes(actor.role);
   const selfAssigned = actor.role === 'user' && !editing;

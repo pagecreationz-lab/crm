@@ -90,13 +90,24 @@ const RESOURCES=['leads','properties','inspections','visits','bookings','media',
 const USER_MODULE={resource:'users',title:'Team member',add:'Add Team Member',fields:[['name','Full name'],['email','Email address'],['password','Password'],['role','Role']],required:['name','email','role'],createRequired:['password']};
 const STAFF_ROLES = ['admin','manager','team_leader','user'];
 
-function addStaffModule(role) {
+function addStaffModule(role, users = []) {
+  const assignments = role === 'team_leader' ? [['manager_id','Manager']]
+    : role === 'user' ? [['manager_id','Manager'],['team_leader_id','Team Leader']] : [];
+  const options = expectedRole => users
+    .filter(person => person.role === expectedRole && person.is_active !== false)
+    .map(person => ({value:String(person.id),label:`${person.name} · ${person.email}`}));
+  const managers = options('manager');
+  const leaders = options('team_leader');
+  const missing = assignments.filter(([key]) => key === 'manager_id' ? !managers.length : !leaders.length).map(([,label])=>label);
   return {
     ...USER_MODULE,
     add: `Add ${roleName(role)}`,
     submitLabel: `Add ${roleName(role)}`,
+    fields: [...USER_MODULE.fields,...assignments],
+    required: [...USER_MODULE.required,...assignments.map(([key]) => key)],
     defaults: {role},
-    fieldOptions: {role:[role]},
+    fieldOptions: {role:[role],manager_id:managers,team_leader_id:leaders},
+    formDescription: missing.length ? `Create an active ${missing.join(' and ')} account first.` : undefined,
     readOnlyFields: ['role']
   };
 }
@@ -427,7 +438,7 @@ function Security({users,current,editable=false,permissions,updatePermissions,op
   function confirmRole(event) {
     event.preventDefault();
     if (!editable || !STAFF_ROLES.includes(selectedRole)) return;
-    open(addStaffModule(selectedRole));
+    open(addStaffModule(selectedRole,users));
     setSelectedRole(null);
   }
   return <>
@@ -463,7 +474,11 @@ function Security({users,current,editable=false,permissions,updatePermissions,op
         </div>
         {users.map(member => <div className="team-row" key={member.id}>
           <span>{initials(accountName(member))}</span>
-          <div><strong>{member.name}</strong><small>{member.email}</small></div>
+          <div>
+            <strong>{member.name}</strong><small>{member.email}</small>
+            {member.manager_name && <small>Manager: {member.manager_name}</small>}
+            {member.team_leader && <small>Team Leader: {member.team_leader}</small>}
+          </div>
           <Badge value={roleName(member.role)}/>
           {(canManage(member) || canAssignTeam(member)) && <div className="actions">
             {canAssignTeam(member) && <button onClick={() => open(TEAM_MODULE,member)}>Assign team</button>}
@@ -537,7 +552,7 @@ function RecordModal({module,record,onClose,onSave}){
     <button className="close-modal" onClick={onClose}>×</button>
     <p className="kicker teal">{record?'UPDATE RECORD':'NEW RECORD'}</p>
     <h2>{record?(module.editTitle || 'Edit'):module.add}</h2>
-    <p>{module.resource==='properties'?'Paste a media link or upload a local property file.':'Complete the fields below.'}</p>
+    <p>{module.formDescription || (module.resource==='properties'?'Paste a media link or upload a local property file.':'Complete the fields below.')}</p>
     <form onSubmit={submit}><div className="form-grid">{visibleFields.map(([key,label])=><label key={key} className={`${key==='image_url'||key==='video_url'?'media-upload-field ':''}${textareas.has(key)?'textarea-field ':''}${readOnlyFields.has(key)?'readonly-field':''}`}>
       {label}
       {multiSelectFields.has(key)?<div className="multi-select"><div className="multi-select-input"><input list={`options-${key}`} value={multiDraft[key]||''} onChange={event=>setMultiDraft({...multiDraft,[key]:event.target.value})} onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();addSelectedValue(key)}}} required={required(key)&&selectedValues(key).length===0} readOnly={readOnlyFields.has(key)} placeholder={`Search ${label.toLowerCase()} or full address`}/>{!readOnlyFields.has(key)&&<button type="button" onClick={()=>addSelectedValue(key)}>Add</button>}</div><datalist id={`options-${key}`}>{(optionsFor(key)||[]).map(option=><option key={optionValue(option)} value={optionValue(option)}>{optionLabel(option)}</option>)}</datalist><div className="selected-chips">{selectedValues(key).map(value=><span key={value}>{value}{!readOnlyFields.has(key)&&<button type="button" aria-label={`Remove ${value}`} onClick={()=>removeSelectedValue(key,value)}>×</button>}</span>)}</div></div>:optionsFor(key)&&searchableFields.has(key)?<><input list={`options-${key}`} value={values[key]} onChange={event=>changeValue(key,event.target.value)} required={required(key)} readOnly={readOnlyFields.has(key)} placeholder={`Search ${label.toLowerCase()}`}/><datalist id={`options-${key}`}>{optionsFor(key).map(option=><option key={optionValue(option)} value={optionValue(option)}>{optionLabel(option)}</option>)}</datalist></>:optionsFor(key)?<select value={values[key]} onChange={event=>changeValue(key,event.target.value)} required={required(key)} disabled={readOnlyFields.has(key)}><option value="">Select</option>{optionsFor(key).map(option=><option key={optionValue(option)} value={optionValue(option)}>{optionLabel(option)}</option>)}</select>:textareas.has(key)?<textarea value={values[key]} onChange={event=>changeValue(key,event.target.value)} required={required(key)} readOnly={readOnlyFields.has(key)}/>:<>{isMoney(key)?<span className="currency-input"><span>₹</span><input type={inputType(key)} value={values[key]} placeholder={key==='budget'?'Enter buying budget':''} onChange={event=>changeValue(key,event.target.value)} required={required(key)} readOnly={readOnlyFields.has(key)}/></span>:<input type={inputType(key)} min={['available_units','area_length','area_breadth','area_sqft'].includes(key)?'0':undefined} value={values[key]} placeholder={record&&key==='password'?'Leave blank to keep current password':key==='image_url'||key==='video_url'?'Paste a link or upload below':key==='area_sqft'?'Calculated automatically':''} onChange={event=>changeValue(key,event.target.value)} onBlur={()=>key==='area_dimensions'&&setAreaCalculationVisible(true)} required={required(key)} readOnly={readOnlyFields.has(key)}/>} {key==='area_dimensions'&&areaCalculationVisible&&calculatedDimensions&&<small className="area-calculation">Calculated area: {new Intl.NumberFormat('en-IN').format(calculatedDimensions.area)} sq ft</small>} {(key==='image_url'||key==='video_url')&&<span className="upload-choice"><span>{uploading[key]?'Uploading…':'or upload file'}</span><input type="file" accept={key==='image_url'?'image/*':'video/*'} disabled={uploading[key]} onChange={event=>upload(key,event.target.files?.[0])}/>{values[key]&&<small>Media ready</small>}</span>}</>}
